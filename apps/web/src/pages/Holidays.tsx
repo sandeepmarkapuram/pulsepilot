@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls } from '../components/ui';
+import { isAdminRole } from '../lib/roles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { fmtDate, parseYmd, ymd } from '../lib/dates';
 import type { Holiday } from '../lib/types';
 
 export default function Holidays() {
-  const { profile, isManager } = useAuth();
+  const { profile } = useAuth();
+  const isAdmin = isAdminRole(profile?.role);
   const [year, setYear] = useState(new Date().getFullYear());
   const q = useAsync(async () => unwrap(await supabase.from('holiday_calendar').select('*').order('holiday_date'), [] as Holiday[]), [] as Holiday[]);
   const [editing, setEditing] = useState<Holiday | null>(null);
@@ -58,14 +60,14 @@ export default function Holidays() {
                       <div className="font-semibold">{h.name} {h.holiday_date < today ? <Badge>Past</Badge> : null}</div>
                       <div className="text-sm text-slate-600 dark:text-slate-400">{fmtDate(h.holiday_date, { weekday: 'long' })}{h.description && ` · ${h.description}`}</div>
                     </div>
-                    {isManager && <div className="flex gap-2"><Button variant="ghost" onClick={() => edit(h)}>Edit</Button><Button variant="ghost" onClick={() => void remove(h)}>Delete</Button></div>}
+                    {isAdmin && <div className="flex gap-2"><Button variant="ghost" onClick={() => edit(h)}>Edit</Button><Button variant="ghost" onClick={() => void remove(h)}>Delete</Button></div>}
                   </li>
                 );
               })}
             </ul>
           )}
         </Card>
-        {isManager && (
+        {isAdmin && (
           <Card title={editing ? 'Edit holiday' : 'Add holiday'}>
             <form onSubmit={save} className="space-y-3">
               <Field label="Date"><input className={inputCls} type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>

@@ -15,3 +15,7 @@ export const INVITE_ROLE: Record<Tier, string> = { admin: 'hr_admin', manager: '
 /** True for Manager-role employees (approvers for leaves and attendance regularizations). */
 export const isManagerRole = (role: string | null | undefined): boolean =>
   role === 'manager' || role === 'hr_manager' || role === 'team_lead' || role === 'Manager';
+
+/** True only for Admin-tier roles (same set as the DB is_admin() helper). */
+export const isAdminRole = (role: string | null | undefined): boolean =>
+  role === 'admin' || role === 'hr_admin' || role === 'org_admin' || role === 'super_admin' || role === 'Admin';

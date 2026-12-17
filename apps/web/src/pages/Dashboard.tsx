@@ -6,7 +6,7 @@ import { Badge, Button, Card, Empty, ErrorNote, inputCls, PageHeader } from '../
 import { RECRUPILOT_URL, supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
-import { isManagerRole } from '../lib/roles';
+import { isAdminRole, isManagerRole } from '../lib/roles';
 import { daysUntilAnnual, fmtDate, isWeekend, ymd } from '../lib/dates';
 import type { FlashNews, Holiday } from '../lib/types';
 import HrCopilot from '../components/HrCopilot';
@@ -26,7 +26,8 @@ const base = (table: string) => supabase.from(table).select('id', { count: 'exac
 const when = (d: number) => (d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `In ${d} days`);
 
 export default function Dashboard() {
-  const { profile, isManager: isAdminOrMgr } = useAuth();
+  const { profile } = useAuth();
+  const isAdminOrMgr = isAdminRole(profile?.role);
   const isManager = isManagerRole(profile!.role);
   const { members } = useMembers();
   const today = ymd(new Date());

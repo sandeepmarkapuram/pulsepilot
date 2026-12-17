@@ -129,15 +129,15 @@ drop policy if exists "hol read" on holiday_calendar;
 create policy "hol read" on holiday_calendar for select to authenticated using (organization_id = public.current_org_id());
 drop policy if exists "hol write" on holiday_calendar;
 create policy "hol write" on holiday_calendar for all to authenticated
-  using (organization_id = public.current_org_id() and public.is_manager_or_admin())
-  with check (organization_id = public.current_org_id() and public.is_manager_or_admin());
+  using (organization_id = public.current_org_id() and public.is_admin())
+  with check (organization_id = public.current_org_id() and public.is_admin());
 
 drop policy if exists "news read" on flash_news;
 create policy "news read" on flash_news for select to authenticated using (organization_id = public.current_org_id());
 drop policy if exists "news write" on flash_news;
 create policy "news write" on flash_news for all to authenticated
-  using (organization_id = public.current_org_id() and public.is_manager_or_admin())
-  with check (organization_id = public.current_org_id() and public.is_manager_or_admin());
+  using (organization_id = public.current_org_id() and public.is_admin())
+  with check (organization_id = public.current_org_id() and public.is_admin());
 
 drop policy if exists "appr read" on appreciations;
 create policy "appr read" on appreciations for select to authenticated using (organization_id = public.current_org_id());
