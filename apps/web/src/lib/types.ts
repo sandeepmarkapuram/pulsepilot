@@ -15,6 +15,7 @@ export interface Profile {
   sick_leave_balance: number;
   earned_leave_balance: number;
   comp_off_balance: number;
+  allowed_apps?: string[] | null;
 }
 
 export type Status = 'Pending' | 'Approved' | 'Rejected';

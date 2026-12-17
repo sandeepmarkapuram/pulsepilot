@@ -6,7 +6,7 @@ import { Badge, Button, Card, Empty, ErrorNote, inputCls, PageHeader } from '../
 import { RECRUPILOT_URL, supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
-import { isAdminRole, isManagerRole } from '../lib/roles';
+import { hasAppAccess, isAdminRole, isManagerRole } from '../lib/roles';
 import { daysUntilAnnual, fmtDate, isWeekend, ymd } from '../lib/dates';
 import type { FlashNews, Holiday } from '../lib/types';
 import HrCopilot from '../components/HrCopilot';
@@ -93,7 +93,7 @@ export default function Dashboard() {
 
   const a = attention.data;
   const bal = [['Casual', profile!.casual_leave_balance], ['Sick', profile!.sick_leave_balance], ['Earned', profile!.earned_leave_balance], ['Comp-Off', profile!.comp_off_balance]] as const;
-  const links: [string, string, string?][] = [['Apply Leave', '/leaves'], ['Apply Comp-Off', '/comp-off'], ['Give High-Five', '/appreciations'], ['Holiday Calendar', '/holidays'], ['RecruPilot', RECRUPILOT_URL, 'ext']];
+  const links: [string, string, string?][] = [['Apply Leave', '/leaves'], ['Apply Comp-Off', '/comp-off'], ['Give High-Five', '/appreciations'], ['Holiday Calendar', '/holidays'], ...(hasAppAccess(profile, 'recrupilot') ? [['RecruPilot', RECRUPILOT_URL, 'ext'] as [string, string, string]] : [])];
 
   return (
     <>

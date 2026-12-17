@@ -19,3 +19,12 @@ export const isManagerRole = (role: string | null | undefined): boolean =>
 /** True only for Admin-tier roles (same set as the DB is_admin() helper). */
 export const isAdminRole = (role: string | null | undefined): boolean =>
   role === 'admin' || role === 'hr_admin' || role === 'org_admin' || role === 'super_admin' || role === 'Admin';
+
+/** Admin-tier users always have access; others need the app in allowed_apps. Missing/empty list = allowed (backward compatible). */
+export function hasAppAccess(p: { role: string; allowed_apps?: string[] | null } | null | undefined, app: 'pulsepilot' | 'recrupilot'): boolean {
+  if (!p) return false;
+  if (tierOf(p.role) === 'admin') return true;
+  const apps = p.allowed_apps;
+  if (!Array.isArray(apps) || apps.length === 0) return true;
+  return apps.includes(app);
+}

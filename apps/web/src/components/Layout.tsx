@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { TIER_LABEL } from '../lib/roles';
+import { TIER_LABEL, hasAppAccess } from '../lib/roles';
 import { RECRUPILOT_URL } from '../lib/supabase';
 
 const links = [
@@ -29,10 +29,10 @@ export default function Layout() {
               {label}
             </NavLink>
           ))}
-          <a href={RECRUPILOT_URL} target="_blank" rel="noreferrer"
+          {hasAppAccess(profile, 'recrupilot') && <a href={RECRUPILOT_URL} target="_blank" rel="noreferrer"
             className="whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
             RecruPilot ↗
-          </a>
+          </a>}
         </nav>
         <div className="hidden border-t border-slate-200 p-4 md:mt-6 md:block dark:border-slate-800">
           <div className="truncate text-sm font-semibold">{profile?.full_name}</div>
