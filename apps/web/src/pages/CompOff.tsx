@@ -16,12 +16,15 @@ export default function CompOff() {
   const hol = useAsync(async () => unwrap(await supabase.from('holiday_calendar').select('*'), [] as Holiday[]), [] as Holiday[]);
   const [date, setDate] = useState('');
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function apply(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!reason.trim()) return setReasonError('Please enter a reason for your comp-off request.');
+    setReasonError(null);
     const d = parseYmd(date);
     const isHoliday = hol.data.some((h) => h.holiday_date === date);
     if (d > new Date()) return setError('You can only claim comp-off for a day you have already worked.');
@@ -29,7 +32,7 @@ export default function CompOff() {
     if (q.data.some((r) => r.employee_id === profile!.id && r.worked_date === date && r.status !== 'Rejected')) return setError('You already have a request for that date.');
     setBusy(true);
     try {
-      unwrap(await supabase.from('comp_off_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, worked_date: date, reason: reason.trim() || null }).select().single(), null);
+      unwrap(await supabase.from('comp_off_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, worked_date: date, reason: reason.trim() }).select().single(), null);
       setDate(''); setReason('');
       await q.reload();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
@@ -57,7 +60,7 @@ export default function CompOff() {
         <Card title="Apply for comp-off">
           <form onSubmit={apply} className="space-y-3">
             <Field label="Date worked (weekend or holiday)"><input className={inputCls} type="date" required max={ymd(new Date())} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-            <Field label="Reason / work done"><textarea className={inputCls} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+            <Field label="Reason / work done *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
             <ErrorNote message={error} />
             <Button type="submit" disabled={busy} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>
           </form>

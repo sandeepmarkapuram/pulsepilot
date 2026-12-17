@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, ErrorNote, inputCls } from './ui';
+import { Button, ErrorNote, Field, inputCls } from './ui';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../lib/ai';
@@ -15,11 +15,12 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<CopilotResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
   async function ask(text: string) {
     if (!text.trim()) return;
-    setBusy(true); setError(null); setResult(null); setDone(null);
+    setBusy(true); setError(null); setResult(null); setDone(null); setReasonError(null);
     try {
       const now = new Date();
       const att = await supabase.from('attendance_logs').select('status, check_in_at, check_out_at').eq('employee_id', profile!.id).eq('work_date', ymd(now)).maybeSingle();
@@ -38,6 +39,9 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
 
   async function confirm() {
     if (!result || result.action === 'answer_question') return;
+    if (result.action === 'apply_leave' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your leave request.');
+    if (result.action !== 'apply_leave' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your regularization request.');
+    setReasonError(null);
     setBusy(true); setError(null);
     try {
       if (result.action === 'apply_leave') {
@@ -45,14 +49,14 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         if (days <= 0) throw new Error('That range has no working days.');
         const col = result.leave_type === 'Unpaid' ? null : BAL[result.leave_type];
         if (col && days > Number(profile![col])) throw new Error(`You only have ${Number(profile![col])} ${result.leave_type.toLowerCase()} day(s) available.`);
-        const r = await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: result.leave_type, start_date: result.start_date, end_date: result.end_date, days_count: days, reason: result.reason || null, status: 'Pending' });
+        const r = await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: result.leave_type, start_date: result.start_date, end_date: result.end_date, days_count: days, reason: result.reason.trim(), status: 'Pending' });
         if (r.error) throw new Error(r.error.message);
         setDone(`Leave request submitted (${days} day${days > 1 ? 's' : ''}, Pending approval).`);
       } else {
         const inAt = new Date(`${result.work_date}T${result.check_in}:00`);
         const outAt = result.check_out ? new Date(`${result.work_date}T${result.check_out}:00`) : null;
         if (outAt && outAt < inAt) throw new Error('Check-out must be after check-in.');
-        const r = await supabase.from('attendance_regularization_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, work_date: result.work_date, requested_check_in_at: inAt.toISOString(), requested_check_out_at: outAt?.toISOString() ?? null, reason: result.reason, status: 'Pending' });
+        const r = await supabase.from('attendance_regularization_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, work_date: result.work_date, requested_check_in_at: inAt.toISOString(), requested_check_out_at: outAt?.toISOString() ?? null, reason: result.reason.trim(), status: 'Pending' });
         if (r.error) throw new Error(r.error.code === '23505' ? 'You already have a pending regularization for that date.' : r.error.message);
         setDone('Regularization request submitted (Pending approval).');
       }
@@ -83,17 +87,17 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="font-semibold">Request</dt><dd>{result.leave_type} leave</dd>
               <dt className="font-semibold">Dates</dt><dd>{fmtDate(result.start_date)} → {fmtDate(result.end_date)} ({weekdaysBetween(result.start_date, result.end_date)} working day(s))</dd>
-              <dt className="font-semibold">Reason</dt><dd>{result.reason || '—'}</dd>
+              <dt className="font-semibold">Reason *</dt><dd><Field label="" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={2} required aria-label="Reason" aria-invalid={!!reasonError} value={result.reason ?? ''} onChange={(e) => { setResult({ ...result, reason: e.target.value }); if (reasonError) setReasonError(null); }} /></Field></dd>
             </dl>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="font-semibold">Request</dt><dd>Attendance regularization</dd>
               <dt className="font-semibold">Date</dt><dd>{fmtDate(result.work_date)} ({parseYmd(result.work_date).toLocaleDateString(undefined, { weekday: 'long' })})</dd>
               <dt className="font-semibold">Time</dt><dd>{result.check_in} → {result.check_out || 'not specified'}</dd>
-              <dt className="font-semibold">Reason</dt><dd>{result.reason}</dd>
+              <dt className="font-semibold">Reason *</dt><dd><Field label="" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={2} required aria-label="Reason" aria-invalid={!!reasonError} value={result.reason ?? ''} onChange={(e) => { setResult({ ...result, reason: e.target.value }); if (reasonError) setReasonError(null); }} /></Field></dd>
             </dl>
           )}
-          <div className="mt-3 flex gap-2"><Button variant="success" disabled={busy} onClick={() => void confirm()}>{busy ? 'Submitting…' : 'Confirm & Submit'}</Button><Button variant="ghost" onClick={() => setResult(null)}>Cancel</Button></div>
+          <div className="mt-3 flex gap-2"><Button variant="success" disabled={busy} onClick={() => void confirm()}>{busy ? 'Submitting…' : 'Confirm & Submit'}</Button><Button variant="ghost" onClick={() => { setResult(null); setReasonError(null); }}>Cancel</Button></div>
         </div>
       )}
     </section>

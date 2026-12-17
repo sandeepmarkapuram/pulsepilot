@@ -28,6 +28,7 @@ export default function Leaves() {
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,11 +39,13 @@ export default function Leaves() {
   async function apply(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!reason.trim()) return setReasonError('Please enter a reason for your leave request.');
+    setReasonError(null);
     if (days <= 0) return setError('Pick a range that includes at least one weekday.');
     if (available !== null && days > available) return setError(`You only have ${available} ${meta.label.toLowerCase()} day(s) available.`);
     setBusy(true);
     try {
-      unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() || null }).select().single(), null);
+      unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() }).select().single(), null);
       setReason('');
       await q.reload();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
@@ -80,7 +83,7 @@ export default function Leaves() {
               <Field label="To"><input className={inputCls} type="date" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends excluded)</p>
-            <Field label="Reason"><textarea className={inputCls} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+            <Field label="Reason *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
             <ErrorNote message={error} />
             <Button type="submit" disabled={busy} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>
           </form>
