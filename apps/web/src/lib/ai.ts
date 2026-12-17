@@ -86,6 +86,7 @@ export type CopilotResult =
   | { action: 'regularize_attendance'; work_date: string; check_in: string; check_out: string; reason: string }
   | { action: 'answer_question'; answer: string };
 
+export const COPILOT_FALLBACK = 'I couldn’t run that action automatically. Try asking to apply leave, regularize attendance, or check your leave balance & next holiday.';
 const LEAVE_TYPES = ['Casual', 'Sick', 'Earned', 'Comp Off', 'Unpaid'];
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
@@ -100,7 +101,10 @@ Rules: resolve relative dates ("tomorrow", "yesterday", "next Monday") from toda
 Context: ${JSON.stringify(ctx)}`;
   const raw = await chat(system, prompt, true, 0.1);
   const j = parseJson<Record<string, unknown>>(raw);
-  if (!j || typeof j.action !== 'string') return { action: 'answer_question', answer: raw.slice(0, 600) };
+  if (!j || typeof j.action !== 'string') {
+    const t = cleanText(raw);
+    return { action: 'answer_question', answer: !t || /^[\[{]/.test(t) || /"action"\s*:/.test(t) ? COPILOT_FALLBACK : t.slice(0, 600) };
+  }
   const reason = typeof j.reason === 'string' ? j.reason.trim() : '';
   if (j.action === 'apply_leave' && isDate(j.start_date)) {
     const end = isDate(j.end_date) && j.end_date >= j.start_date ? j.end_date : j.start_date;
@@ -111,7 +115,7 @@ Context: ${JSON.stringify(ctx)}`;
     return { action: 'regularize_attendance', work_date: j.work_date, check_in: j.check_in, check_out: isTime(j.check_out) ? j.check_out : '', reason: reason || 'Missed punch' };
   }
   if (j.action === 'answer_question' && typeof j.answer === 'string') return { action: 'answer_question', answer: j.answer.trim() };
-  return { action: 'answer_question', answer: 'I couldn’t work out the details. Try including dates and times.' };
+  return { action: 'answer_question', answer: COPILOT_FALLBACK };
 }
 
 // ---------- 2. Polish text ----------

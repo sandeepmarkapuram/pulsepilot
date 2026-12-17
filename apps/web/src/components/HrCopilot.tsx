@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../lib/ai';
 import { fmtDate, parseYmd, weekdaysBetween, ymd } from '../lib/dates';
+import { isManagerRole, isAdminRole } from '../lib/roles';
 import type { Holiday } from '../lib/types';
 
 const CHIPS = ['Apply sick leave tomorrow', 'Regularize yesterday 9:30 AM to 6:30 PM', 'Check my leave balance & next holiday'];
@@ -18,10 +19,29 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
+  const [bulk, setBulk] = useState<{ leaves: string[]; compOffs: string[]; regs: string[] } | null>(null);
+  const bulkTotal = bulk ? bulk.leaves.length + bulk.compOffs.length + bulk.regs.length : 0;
+
   async function ask(text: string) {
     if (!text.trim()) return;
-    setBusy(true); setError(null); setResult(null); setDone(null); setReasonError(null);
+    setBusy(true); setError(null); setResult(null); setDone(null); setReasonError(null); setBulk(null);
     try {
+      if (/\bapprove\b.*\b(all|every|pending)\b|\b(all|pending)\b.*\bapprov/i.test(text)) {
+        if (!(isManagerRole(profile?.role) || isAdminRole(profile?.role))) {
+          setResult({ action: 'answer_question', answer: 'Only Managers and Admins can approve requests.' });
+          return;
+        }
+        const org = profile!.organization_id, me = profile!.id;
+        const [l, c, r] = await Promise.all(['leave_requests', 'comp_off_requests', 'attendance_regularization_requests'].map((t) =>
+          supabase.from(t).select('id').eq('organization_id', org).eq('status', 'Pending').neq('employee_id', me)));
+        const err = l.error || c.error || r.error;
+        if (err) throw new Error(err.message);
+        const ids = (d: { id: string }[] | null) => (d ?? []).map((x) => x.id);
+        const b = { leaves: ids(l.data), compOffs: ids(c.data), regs: ids(r.data) };
+        if (!b.leaves.length && !b.compOffs.length && !b.regs.length) setResult({ action: 'answer_question', answer: 'There are no pending requests to approve.' });
+        else setBulk(b);
+        return;
+      }
       const now = new Date();
       const att = await supabase.from('attendance_logs').select('status, check_in_at, check_out_at').eq('employee_id', profile!.id).eq('work_date', ymd(now)).maybeSingle();
       const todayAttendance = att.data
@@ -34,6 +54,24 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         todayAttendance,
       }));
     } catch (e) { setError(e instanceof Error ? e.message : 'Copilot failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function approveAll() {
+    if (!bulk) return;
+    setBusy(true); setError(null);
+    try {
+      const jobs: [string, Promise<{ error: { message: string } | null }>][] = [
+        ...bulk.leaves.map((id) => ['leave', supabase.rpc('decide_leave', { p_id: id, p_approve: true }) as never] as [string, Promise<{ error: { message: string } | null }>]),
+        ...bulk.compOffs.map((id) => ['comp-off', supabase.rpc('decide_comp_off', { p_id: id, p_approve: true }) as never] as [string, Promise<{ error: { message: string } | null }>]),
+        ...bulk.regs.map((id) => ['regularization', supabase.rpc('decide_regularization', { p_id: id, p_approve: true, p_notes: null }) as never] as [string, Promise<{ error: { message: string } | null }>]),
+      ];
+      const res = await Promise.all(jobs.map(([, p]) => p));
+      const failed = res.filter((x) => x.error).length;
+      const ok = res.length - failed;
+      setDone(`Approved ${ok} request(s): ${bulk.leaves.length} leave, ${bulk.compOffs.length} comp-off, ${bulk.regs.length} regularization${failed ? `. ${failed} could not be approved.` : '.'}`);
+      setBulk(null); setPrompt('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Approval failed'); }
     finally { setBusy(false); }
   }
 
@@ -80,6 +118,13 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
       {!aiEnabled && <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{AI_MISSING_MSG}</p>}
       <div className="mt-2"><ErrorNote message={error} /></div>
       {done && <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{done}</p>}
+      {bulk && (
+        <div className="mt-3 rounded-lg border border-slate-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
+          <p className="font-semibold">Approve all {bulkTotal} pending request(s)?</p>
+          <p className="mt-1">{bulk.leaves.length} leave · {bulk.compOffs.length} comp-off · {bulk.regs.length} attendance regularization</p>
+          <div className="mt-3 flex gap-2"><Button variant="success" disabled={busy} onClick={() => void approveAll()}>{busy ? 'Approving…' : 'Confirm & Approve All'}</Button><Button variant="ghost" onClick={() => setBulk(null)}>Cancel</Button></div>
+        </div>
+      )}
       {result?.action === 'answer_question' && <p className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.answer}</p>}
       {result && result.action !== 'answer_question' && (
         <div className="mt-3 rounded-lg border border-slate-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
