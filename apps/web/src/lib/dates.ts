@@ -1,0 +1,29 @@
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Local-time YYYY-MM-DD. */
+export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parseYmd = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+export const fmtDate = (s: string, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) =>
+  parseYmd(s.slice(0, 10)).toLocaleDateString(undefined, opts);
+export const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
+export const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
+
+/** Mon–Fri days in [start, end], inclusive. */
+export function weekdaysBetween(start: string, end: string): number {
+  let n = 0;
+  for (let d = parseYmd(start); d <= parseYmd(end); d.setDate(d.getDate() + 1)) if (!isWeekend(d)) n++;
+  return n;
+}
+
+/** Days from today until the next occurrence of the month/day in `s` (0 = today). */
+export function daysUntilAnnual(s: string, today = new Date()): number {
+  const [, m, d] = s.slice(0, 10).split('-').map(Number);
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let next = new Date(t0.getFullYear(), m - 1, d);
+  if (next < t0) next = new Date(t0.getFullYear() + 1, m - 1, d);
+  return Math.round((next.getTime() - t0.getTime()) / 86_400_000);
+}
+export const fmtHours = (h: number | null) => (h == null ? '—' : `${h.toFixed(2)} h`);
+export const fmtElapsed = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+};

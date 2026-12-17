@@ -1,0 +1,121 @@
+import { useState, type FormEvent } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls, statusTone, td, th } from '../components/ui';
+import { supabase } from '../lib/supabase';
+import { unwrap, useAsync } from '../lib/useAsync';
+import { useMembers } from '../lib/useMembers';
+import { isManagerRole } from '../lib/roles';
+import { fmtDate, weekdaysBetween, ymd } from '../lib/dates';
+import type { LeaveRequest, LeaveType } from '../lib/types';
+import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
+import { leaveInsights } from '../lib/insights';
+
+const TYPES: { value: LeaveType; label: string; balance?: 'casual_leave_balance' | 'sick_leave_balance' | 'earned_leave_balance' | 'comp_off_balance' }[] = [
+  { value: 'Casual', label: 'Casual', balance: 'casual_leave_balance' },
+  { value: 'Sick', label: 'Sick', balance: 'sick_leave_balance' },
+  { value: 'Earned', label: 'Earned', balance: 'earned_leave_balance' },
+  { value: 'Comp Off', label: 'Comp Off', balance: 'comp_off_balance' },
+  { value: 'Unpaid', label: 'Unpaid' },
+];
+const label = (t: string) => TYPES.find((x) => x.value === t)?.label ?? t;
+
+export default function Leaves() {
+  const { profile, refreshProfile } = useAuth();
+  const { name } = useMembers();
+  const q = useAsync(async () => unwrap(await supabase.from('leave_requests').select('*').order('created_at', { ascending: false }), [] as LeaveRequest[]), [] as LeaveRequest[]);
+  const today = ymd(new Date());
+  const [type, setType] = useState<LeaveType>('Casual');
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState(today);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const days = end >= start ? weekdaysBetween(start, end) : 0;
+  const meta = TYPES.find((t) => t.value === type)!;
+  const available = meta.balance ? Number(profile![meta.balance]) : null;
+
+  async function apply(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (days <= 0) return setError('Pick a range that includes at least one weekday.');
+    if (available !== null && days > available) return setError(`You only have ${available} ${meta.label.toLowerCase()} day(s) available.`);
+    setBusy(true);
+    try {
+      unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days, reason: reason.trim() || null }).select().single(), null);
+      setReason('');
+      await q.reload();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function decide(id: string, approve: boolean) {
+    setError(null);
+    const { error: err } = await supabase.rpc('decide_leave', { p_id: id, p_approve: approve });
+    if (err) setError(err.message);
+    await q.reload();
+    await refreshProfile();
+  }
+
+  const isManager = isManagerRole(profile!.role);
+  const mine = q.data.filter((r) => r.employee_id === profile!.id);
+  const pending = q.data.filter((r) => r.status === 'Pending' && (r.employee_id !== profile!.id));
+
+  const insights = leaveInsights(q.data, pending);
+  const ai = useAiBrief(pending.map((r) => ({ id: r.id, kind: 'leave' as const, employee: name(r.employee_id), detail: `${r.leave_type} leave ${r.start_date} to ${r.end_date} (${r.days}d)${r.reason ? `: ${r.reason}` : ''}`, flags: (insights.get(r.id) ?? []).map((i) => i.text) })));
+
+  return (
+    <>
+      <PageHeader title="Leaves" subtitle="Apply for time off and track approvals." />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card title="Apply for leave" className="lg:col-span-1">
+          <form onSubmit={apply} className="space-y-3">
+            <Field label="Leave type">
+              <select className={inputCls} value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
+                {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}{t.balance ? ` (${Number(profile![t.balance])} left)` : ''}</option>)}
+              </select>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="From"><input className={inputCls} type="date" required value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} /></Field>
+              <Field label="To"><input className={inputCls} type="date" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+            </div>
+            <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends excluded)</p>
+            <Field label="Reason"><textarea className={inputCls} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+            <ErrorNote message={error} />
+            <Button type="submit" disabled={busy} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>
+          </form>
+        </Card>
+        <div className="space-y-6 lg:col-span-2">
+          {isManager && (
+            <Card title={`Pending approvals (${pending.length})`}>
+              {pending.length > 0 && <BriefBar ai={ai} />}
+              {pending.length === 0 ? <Empty>Nothing waiting for approval.</Empty> : (
+                <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {pending.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <div className="text-sm">
+                        <div className="font-semibold">{name(r.employee_id)} · {label(r.leave_type)} · {r.days}d</div>
+                        <div className="text-slate-600 dark:text-slate-400">{fmtDate(r.start_date)} → {fmtDate(r.end_date)}{r.reason && ` · ${r.reason}`}</div>
+                        <InsightChips insights={insights.get(r.id)} tag={ai.tagFor(r.id)} />
+                      </div>
+                      <div className="flex gap-2"><Button variant="success" onClick={() => void decide(r.id, true)}>Approve</Button><Button variant="danger" onClick={() => void decide(r.id, false)}>Reject</Button></div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+          <Card title="My requests">
+            {q.loading ? <Spinner /> : mine.length === 0 ? <Empty>You haven't applied for any leave.</Empty> : (
+              <div className="overflow-x-auto"><table className="w-full"><thead><tr><th className={th}>Type</th><th className={th}>Dates</th><th className={th}>Days</th><th className={th}>Status</th></tr></thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {mine.map((r) => <tr key={r.id}><td className={td}>{label(r.leave_type)}</td><td className={td}>{fmtDate(r.start_date)} → {fmtDate(r.end_date)}</td><td className={td}>{r.days}</td><td className={td}><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}
+                </tbody></table></div>
+            )}
+            <div className="mt-2"><ErrorNote message={q.error} /></div>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

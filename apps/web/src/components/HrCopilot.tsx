@@ -1,0 +1,101 @@
+import { useState, type FormEvent } from 'react';
+import { Button, ErrorNote, inputCls } from './ui';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
+import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../lib/ai';
+import { fmtDate, parseYmd, weekdaysBetween, ymd } from '../lib/dates';
+import type { Holiday } from '../lib/types';
+
+const CHIPS = ['Apply sick leave tomorrow', 'Regularize yesterday 9:30 AM to 6:30 PM', 'Check my leave balance & next holiday'];
+const BAL = { Casual: 'casual_leave_balance', Sick: 'sick_leave_balance', Earned: 'earned_leave_balance', 'Comp Off': 'comp_off_balance' } as const;
+
+export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
+  const { profile, refreshProfile } = useAuth();
+  const [prompt, setPrompt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CopilotResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function ask(text: string) {
+    if (!text.trim()) return;
+    setBusy(true); setError(null); setResult(null); setDone(null);
+    try {
+      const now = new Date();
+      const att = await supabase.from('attendance_logs').select('status, check_in_at, check_out_at').eq('employee_id', profile!.id).eq('work_date', ymd(now)).maybeSingle();
+      const todayAttendance = att.data
+        ? `${att.data.status}, checked in ${new Date(att.data.check_in_at as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${att.data.check_out_at ? ', checked out' : ', not checked out'}`
+        : 'No check-in yet today';
+      setResult(await askHrCopilot(text, {
+        today: ymd(now), weekday: now.toLocaleDateString('en-US', { weekday: 'long' }), name: profile!.full_name,
+        balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance) },
+        nextHoliday: holiday ? { name: holiday.name, date: holiday.holiday_date } : null,
+        todayAttendance,
+      }));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Copilot failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function confirm() {
+    if (!result || result.action === 'answer_question') return;
+    setBusy(true); setError(null);
+    try {
+      if (result.action === 'apply_leave') {
+        const days = weekdaysBetween(result.start_date, result.end_date);
+        if (days <= 0) throw new Error('That range has no working days.');
+        const col = result.leave_type === 'Unpaid' ? null : BAL[result.leave_type];
+        if (col && days > Number(profile![col])) throw new Error(`You only have ${Number(profile![col])} ${result.leave_type.toLowerCase()} day(s) available.`);
+        const r = await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: result.leave_type, start_date: result.start_date, end_date: result.end_date, days, reason: result.reason || null, status: 'Pending' });
+        if (r.error) throw new Error(r.error.message);
+        setDone(`Leave request submitted (${days} day${days > 1 ? 's' : ''}, Pending approval).`);
+      } else {
+        const inAt = new Date(`${result.work_date}T${result.check_in}:00`);
+        const outAt = result.check_out ? new Date(`${result.work_date}T${result.check_out}:00`) : null;
+        if (outAt && outAt < inAt) throw new Error('Check-out must be after check-in.');
+        const r = await supabase.from('attendance_regularization_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, work_date: result.work_date, requested_check_in_at: inAt.toISOString(), requested_check_out_at: outAt?.toISOString() ?? null, reason: result.reason, status: 'Pending' });
+        if (r.error) throw new Error(r.error.code === '23505' ? 'You already have a pending regularization for that date.' : r.error.message);
+        setDone('Regularization request submitted (Pending approval).');
+      }
+      setResult(null); setPrompt('');
+      await refreshProfile();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Submit failed'); }
+    finally { setBusy(false); }
+  }
+
+  const submit = (e: FormEvent) => { e.preventDefault(); void ask(prompt); };
+  return (
+    <section className="mb-6 rounded-xl border border-violet-300 bg-gradient-to-r from-violet-50 to-indigo-50 p-4 shadow-sm dark:border-violet-800 dark:from-violet-950/50 dark:to-indigo-950/50">
+      <form onSubmit={submit} className="flex flex-wrap gap-2">
+        <span className="self-center text-lg" aria-hidden>✨</span>
+        <input className={`${inputCls} min-w-60 flex-1`} aria-label="HR Copilot command" placeholder="Ask HR Copilot… e.g. “Apply casual leave next Monday and Tuesday”" value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={!aiEnabled} />
+        <Button type="submit" disabled={busy || !prompt.trim() || !aiEnabled}>{busy && !result ? 'Thinking…' : 'Ask'}</Button>
+      </form>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {CHIPS.map((c) => <button key={c} type="button" disabled={busy || !aiEnabled} onClick={() => { setPrompt(c); void ask(c); }} className="rounded-full border border-violet-400 bg-white px-3 py-1 text-xs font-medium text-violet-900 hover:bg-violet-100 disabled:opacity-50 dark:border-violet-700 dark:bg-slate-900 dark:text-violet-200">{c}</button>)}
+      </div>
+      {!aiEnabled && <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{AI_MISSING_MSG}</p>}
+      <div className="mt-2"><ErrorNote message={error} /></div>
+      {done && <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">{done}</p>}
+      {result?.action === 'answer_question' && <p className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.answer}</p>}
+      {result && result.action !== 'answer_question' && (
+        <div className="mt-3 rounded-lg border border-slate-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
+          {result.action === 'apply_leave' ? (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dt className="font-semibold">Request</dt><dd>{result.leave_type} leave</dd>
+              <dt className="font-semibold">Dates</dt><dd>{fmtDate(result.start_date)} → {fmtDate(result.end_date)} ({weekdaysBetween(result.start_date, result.end_date)} working day(s))</dd>
+              <dt className="font-semibold">Reason</dt><dd>{result.reason || '—'}</dd>
+            </dl>
+          ) : (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dt className="font-semibold">Request</dt><dd>Attendance regularization</dd>
+              <dt className="font-semibold">Date</dt><dd>{fmtDate(result.work_date)} ({parseYmd(result.work_date).toLocaleDateString(undefined, { weekday: 'long' })})</dd>
+              <dt className="font-semibold">Time</dt><dd>{result.check_in} → {result.check_out || 'not specified'}</dd>
+              <dt className="font-semibold">Reason</dt><dd>{result.reason}</dd>
+            </dl>
+          )}
+          <div className="mt-3 flex gap-2"><Button variant="success" disabled={busy} onClick={() => void confirm()}>{busy ? 'Submitting…' : 'Confirm & Submit'}</Button><Button variant="ghost" onClick={() => setResult(null)}>Cancel</Button></div>
+        </div>
+      )}
+    </section>
+  );
+}

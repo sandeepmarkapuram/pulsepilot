@@ -1,0 +1,17 @@
+import type { Tier } from './types';
+
+/** Maps any stored role onto the three PulsePilot tiers (shared with RecruPilot). */
+export function tierOf(role: string | null | undefined): Tier {
+  switch (role) {
+    case 'hr_admin': case 'admin': case 'org_admin': case 'super_admin': return 'admin';
+    case 'hr_manager': case 'manager': case 'team_lead': return 'manager';
+    default: return 'employee';
+  }
+}
+export const TIER_LABEL: Record<Tier, string> = { admin: 'Admin', manager: 'Manager', employee: 'Employee' };
+/** Stored role written when an Admin invites someone at a given tier (RecruPilot-compatible values). */
+export const INVITE_ROLE: Record<Tier, string> = { admin: 'hr_admin', manager: 'hr_manager', employee: 'recruiter' };
+
+/** True for Manager-role employees (approvers for leaves and attendance regularizations). */
+export const isManagerRole = (role: string | null | undefined): boolean =>
+  role === 'manager' || role === 'hr_manager' || role === 'team_lead' || role === 'Manager';
