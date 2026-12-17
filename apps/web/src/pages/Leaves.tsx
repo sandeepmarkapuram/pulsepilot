@@ -42,7 +42,7 @@ export default function Leaves() {
     if (available !== null && days > available) return setError(`You only have ${available} ${meta.label.toLowerCase()} day(s) available.`);
     setBusy(true);
     try {
-      unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days, reason: reason.trim() || null }).select().single(), null);
+      unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() || null }).select().single(), null);
       setReason('');
       await q.reload();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
@@ -62,7 +62,7 @@ export default function Leaves() {
   const pending = q.data.filter((r) => r.status === 'Pending' && (r.employee_id !== profile!.id));
 
   const insights = leaveInsights(q.data, pending);
-  const ai = useAiBrief(pending.map((r) => ({ id: r.id, kind: 'leave' as const, employee: name(r.employee_id), detail: `${r.leave_type} leave ${r.start_date} to ${r.end_date} (${r.days}d)${r.reason ? `: ${r.reason}` : ''}`, flags: (insights.get(r.id) ?? []).map((i) => i.text) })));
+  const ai = useAiBrief(pending.map((r) => ({ id: r.id, kind: 'leave' as const, employee: name(r.employee_id), detail: `${r.leave_type} leave ${r.start_date} to ${r.end_date} (${r.days_count}d)${r.reason ? `: ${r.reason}` : ''}`, flags: (insights.get(r.id) ?? []).map((i) => i.text) })));
 
   return (
     <>
@@ -94,7 +94,7 @@ export default function Leaves() {
                   {pending.map((r) => (
                     <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                       <div className="text-sm">
-                        <div className="font-semibold">{name(r.employee_id)} · {label(r.leave_type)} · {r.days}d</div>
+                        <div className="font-semibold">{name(r.employee_id)} · {label(r.leave_type)} · {r.days_count}d</div>
                         <div className="text-slate-600 dark:text-slate-400">{fmtDate(r.start_date)} → {fmtDate(r.end_date)}{r.reason && ` · ${r.reason}`}</div>
                         <InsightChips insights={insights.get(r.id)} tag={ai.tagFor(r.id)} />
                       </div>
@@ -109,7 +109,7 @@ export default function Leaves() {
             {q.loading ? <Spinner /> : mine.length === 0 ? <Empty>You haven't applied for any leave.</Empty> : (
               <div className="overflow-x-auto"><table className="w-full"><thead><tr><th className={th}>Type</th><th className={th}>Dates</th><th className={th}>Days</th><th className={th}>Status</th></tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {mine.map((r) => <tr key={r.id}><td className={td}>{label(r.leave_type)}</td><td className={td}>{fmtDate(r.start_date)} → {fmtDate(r.end_date)}</td><td className={td}>{r.days}</td><td className={td}><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}
+                  {mine.map((r) => <tr key={r.id}><td className={td}>{label(r.leave_type)}</td><td className={td}>{fmtDate(r.start_date)} → {fmtDate(r.end_date)}</td><td className={td}>{r.days_count}</td><td className={td}><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}
                 </tbody></table></div>
             )}
             <div className="mt-2"><ErrorNote message={q.error} /></div>

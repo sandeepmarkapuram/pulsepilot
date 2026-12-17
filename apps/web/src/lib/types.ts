@@ -33,7 +33,7 @@ export interface RegularizationRequest {
 }
 export interface LeaveRequest {
   id: string; employee_id: string; leave_type: LeaveType; start_date: string; end_date: string;
-  days: number; reason: string | null; status: LeaveStatus; created_at: string;
+  days_count: number; reason: string | null; status: LeaveStatus; created_at: string;
 }
 export interface CompOffRequest {
   id: string; employee_id: string; worked_date: string; reason: string | null; status: Status; created_at: string;
