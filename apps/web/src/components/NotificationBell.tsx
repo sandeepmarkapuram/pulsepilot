@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
+
+interface Notif { id: string; title: string; message: string | null; link: string | null; is_read: boolean; created_at: string }
+
+const ago = (iso: string) => {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+};
+
+export default function NotificationBell() {
+  const { profile } = useAuth();
+  const nav = useNavigate();
+  const [items, setItems] = useState<Notif[]>([]);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const uid = profile?.id;
+
+  const load = useCallback(async () => {
+    if (!uid) return;
+    const { data, error } = await supabase.from('notifications').select('id, title, message, link, is_read, created_at')
+      .eq('user_id', uid).order('created_at', { ascending: false }).limit(15);
+    if (!error) setItems((data ?? []) as Notif[]);
+  }, [uid]);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 60_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+
+  const unread = items.filter((n) => !n.is_read).length;
+
+  async function click(n: Notif) {
+    setOpen(false);
+    if (!n.is_read) {
+      setItems((l) => l.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
+      await supabase.from('notifications').update({ is_read: true }).eq('id', n.id);
+    }
+    if (n.link) nav(n.link);
+  }
+  async function markAll() {
+    setItems((l) => l.map((x) => ({ ...x, is_read: true })));
+    await supabase.from('notifications').update({ is_read: true }).eq('user_id', uid!).eq('is_read', false);
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => { setOpen((o) => !o); if (!open) void load(); }} aria-label="Notifications"
+        className="relative grid h-9 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
+        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">{unread > 9 ? '9+' : unread}</span>}
+      </button>
+      {open && (
+        <div className="absolute left-0 z-50 mt-2 w-80 max-w-[85vw] rounded-xl border border-slate-200 bg-white shadow-xl md:left-auto md:right-0 dark:border-slate-700 dark:bg-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
+            <span className="text-sm font-bold">Notifications</span>
+            <button onClick={() => void markAll()} disabled={unread === 0} className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-400">Mark all as read</button>
+          </div>
+          <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+            {items.length === 0 && <li className="p-6 text-center text-sm text-slate-500">You're all caught up.</li>}
+            {items.map((n) => (
+              <li key={n.id}>
+                <button onClick={() => void click(n)} className={`block w-full px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 ${n.is_read ? '' : 'bg-indigo-50/60 dark:bg-indigo-950/30'}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-semibold">{n.title}</span>
+                    <span className="shrink-0 text-xs text-slate-500">{ago(n.created_at)}</span>
+                  </div>
+                  {n.message && <p className="text-xs text-slate-600 dark:text-slate-400">{n.message}</p>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

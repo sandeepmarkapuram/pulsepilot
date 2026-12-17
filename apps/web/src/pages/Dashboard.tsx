@@ -9,6 +9,7 @@ import { useMembers } from '../lib/useMembers';
 import { hasAppAccess, isAdminRole, isManagerRole } from '../lib/roles';
 import { daysUntilAnnual, fmtDate, isWeekend, ymd } from '../lib/dates';
 import type { FlashNews, Holiday } from '../lib/types';
+import { useTeamLeaves } from '../lib/useTeamLeaves';
 import HrCopilot from '../components/HrCopilot';
 import DailyDigest from '../components/DailyDigest';
 import { AI_MISSING_MSG, aiEnabled, polishText } from '../lib/ai';
@@ -51,6 +52,7 @@ export default function Dashboard() {
     return { leaves, comp, reg, missing: !isWeekend(new Date()) && (att.count ?? 0) === 0 };
   }, { leaves: 0, comp: 0, reg: 0, missing: false });
 
+  const out = useTeamLeaves(today, today);
   const news = useAsync(async () => unwrap(await supabase.from('flash_news').select('*').eq('is_active', true).order('created_at', { ascending: false }).limit(10), [] as FlashNews[]), [] as FlashNews[]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -141,6 +143,12 @@ export default function Dashboard() {
           )}
         </Card>
 
+        <Card title="Who's out today" className="lg:col-span-1">
+          {out.data.length === 0 ? <p className="text-sm text-slate-600 dark:text-slate-400">Everyone is in today 🎉</p> : (
+            <ul className="space-y-1 text-sm">{out.data.map((l) => <li key={l.employee_id + l.start_date} className="flex justify-between gap-2"><span className="font-medium">{l.full_name}</span><span className="text-slate-500">{l.leave_type} · till {fmtDate(l.end_date, { day: 'numeric', month: 'short' })}</span></li>)}</ul>
+          )}
+          <Link to="/calendar" className="mt-3 inline-block text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-400">Open team calendar →</Link>
+        </Card>
         <Card title="Quick links" className="lg:col-span-1">
           <div className="grid gap-2">
             {links.map(([label, to, ext]) => ext

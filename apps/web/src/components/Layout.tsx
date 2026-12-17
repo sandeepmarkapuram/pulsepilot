@@ -2,10 +2,11 @@ import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { TIER_LABEL, hasAppAccess } from '../lib/roles';
 import { RECRUPILOT_URL } from '../lib/supabase';
+import NotificationBell from './NotificationBell';
 
 const links = [
   ['/', 'Dashboard'], ['/attendance', 'Attendance'], ['/leaves', 'Leaves'], ['/comp-off', 'Comp-Off'],
-  ['/holidays', 'Holidays'], ['/appreciations', 'High-Fives'], ['/employees', 'Employees'],
+  ['/calendar', 'Team Calendar'], ['/holidays', 'Holidays'], ['/appreciations', 'High-Fives'], ['/employees', 'Employees'],
 ] as const;
 
 export default function Layout() {
@@ -19,6 +20,7 @@ export default function Layout() {
             <div className="font-bold">PulsePilot</div>
             <div className="max-w-[9rem] truncate text-xs text-slate-500 dark:text-slate-400">{orgName}</div>
           </div>
+          <div className="ml-auto"><NotificationBell /></div>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
           {links.map(([to, label]) => (

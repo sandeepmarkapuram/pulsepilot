@@ -8,6 +8,7 @@ import { isManagerRole } from '../lib/roles';
 import { fmtDate, fmtTime } from '../lib/dates';
 import type { RegularizationRequest } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from './AiBrief';
+import { notifyDecision } from '../lib/notify';
 import { regularizationInsights, type InsightMap } from '../lib/insights';
 
 /** Pending regularization queue; renders nothing unless the user has the Manager role. */
@@ -31,6 +32,7 @@ export default function RegularizationApprovals({ onDecided }: { onDecided?: () 
     setError(null);
     const { error: err } = await supabase.rpc('decide_regularization', { p_id: id, p_approve: approve, p_notes: notes[id]?.trim() || null });
     if (err) setError(err.message);
+    else { const r = q.data.find((x) => x.id === id); if (r) void notifyDecision(profile!.organization_id, r.employee_id, 'Attendance regularization', approve, '/attendance'); }
     await q.reload();
     onDecided?.();
   }

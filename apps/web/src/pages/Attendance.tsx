@@ -7,6 +7,8 @@ import { unwrap, useAsync } from '../lib/useAsync';
 import { fmtDate, fmtHours, fmtTime, parseYmd, ymd } from '../lib/dates';
 import RegularizeModal from '../components/RegularizeModal';
 import RegularizationApprovals from '../components/RegularizationApprovals';
+import ExportCsv from '../components/ExportCsv';
+import { isManagerRole, isAdminRole } from '../lib/roles';
 import type { Attendance, RegularizationRequest } from '../lib/types';
 
 export default function AttendancePage() {
@@ -48,6 +50,7 @@ export default function AttendancePage() {
           </div>
           <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">{q.data.length} days recorded · {total.toFixed(1)} hours this month</p>
         </Card>
+        {(isManagerRole(profile?.role) || isAdminRole(profile?.role)) && <ExportCsv />}
         <RegularizationApprovals />
         <Card title="Daily log" action={<Button variant="ghost" onClick={() => setModal({})}>Regularize a Missed Day</Button>}>
           {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty>No attendance recorded this month.</Empty> : (

@@ -8,6 +8,7 @@ import { isManagerRole } from '../lib/roles';
 import { fmtDate, weekdaysBetween, ymd } from '../lib/dates';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
+import { notifyApprovers, notifyDecision } from '../lib/notify';
 import { leaveInsights } from '../lib/insights';
 
 const TYPES: { value: LeaveType; label: string; balance?: 'casual_leave_balance' | 'sick_leave_balance' | 'earned_leave_balance' | 'comp_off_balance' }[] = [
@@ -46,6 +47,7 @@ export default function Leaves() {
     setBusy(true);
     try {
       unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() }).select().single(), null);
+      void notifyApprovers(profile!, 'New leave request', `${profile!.full_name} requested ${days}d ${type} leave (${fmtDate(start)} → ${fmtDate(end)}).`, '/leaves');
       setReason('');
       await q.reload();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
@@ -56,6 +58,7 @@ export default function Leaves() {
     setError(null);
     const { error: err } = await supabase.rpc('decide_leave', { p_id: id, p_approve: approve });
     if (err) setError(err.message);
+    else { const r = q.data.find((x) => x.id === id); if (r) void notifyDecision(profile!.organization_id, r.employee_id, 'Leave request', approve, '/leaves'); }
     await q.reload();
     await refreshProfile();
   }

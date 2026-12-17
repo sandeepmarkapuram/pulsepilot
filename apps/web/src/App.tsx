@@ -11,6 +11,7 @@ import CompOff from './pages/CompOff';
 import Holidays from './pages/Holidays';
 import Appreciations from './pages/Appreciations';
 import Employees from './pages/Employees';
+import TeamCalendar from './pages/TeamCalendar';
 
 function NoAccess() {
   const { signOut } = useAuth();
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="attendance" element={<AttendancePage />} />
         <Route path="leaves" element={<Leaves />} />
         <Route path="comp-off" element={<CompOff />} />
+        <Route path="calendar" element={<TeamCalendar />} />
         <Route path="holidays" element={<Holidays />} />
         <Route path="appreciations" element={<Appreciations />} />
         <Route path="employees" element={<Employees />} />
