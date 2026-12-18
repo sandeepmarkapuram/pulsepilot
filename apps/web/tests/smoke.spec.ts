@@ -56,7 +56,7 @@ const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 function nextWeekday(): Date { const d = new Date(); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); return d; }
 const badgeCount = async (page: Page) => {
   const t = (await page.getByRole('button', { name: 'Notifications' }).locator('span').textContent({ timeout: 2000 }).catch(() => null))?.trim();
-  return t ? (t === '9+' ? 10 : Number(t)) : 0;
+  return t ? (t === '99+' ? 100 : Number(t)) : 0;
 };
 
 test.beforeAll(async () => {
@@ -141,8 +141,10 @@ test('PulsePilot smoke: login → apply leave → manager notified → approve �
   // 3. Manager notification
   await step(STEPS[2], async () => {
     await mp.reload();
-    await expect.poll(() => badgeCount(mp), { timeout: 20_000 }).toBeGreaterThan(mgrBefore === 10 ? 0 : mgrBefore);
+    await expect.poll(() => badgeCount(mp), { timeout: 20_000 }).toBeGreaterThan(mgrBefore);
     const after = await badgeCount(mp);
+    expect(after, 'manager numeric badge must show a count >= 1').toBeGreaterThanOrEqual(1);
+    await expect(mp.getByRole('button', { name: 'Notifications' }).locator('span')).toBeVisible();
     await mp.getByRole('button', { name: 'Notifications' }).click();
     await expect(mp.getByText('New leave request').first()).toBeVisible();
     await expect(mp.getByText(new RegExp(`${empName}.*requested 1d Casual leave`)).first()).toBeVisible();

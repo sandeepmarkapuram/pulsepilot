@@ -10,7 +10,6 @@ import type { CompOffRequest, Holiday } from '../lib/types';
 import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
-import { notifyApprovers, notifyDecision } from '../lib/notify';
 import { compOffInsights, type InsightMap } from '../lib/insights';
 
 export default function CompOff() {
@@ -41,7 +40,6 @@ export default function CompOff() {
     setBusy(true);
     try {
       unwrap(await supabase.from('comp_off_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, worked_date: date, reason: reason.trim() }).select().single(), null);
-      void notifyApprovers(profile!, 'New comp-off request', `${profile!.full_name} requested comp-off for ${fmtDate(date)}.`, '/comp-off');
       setDate(''); setReason('');
       await q.reload();
     } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit comp-off request: ${m}`); }
@@ -51,7 +49,6 @@ export default function CompOff() {
     setError(null);
     const { error: err } = await supabase.rpc('decide_comp_off', { p_id: id, p_approve: approve });
     if (err) { setError(err.message); toast.error(`Couldn't update the request: ${err.message}`); }
-    else { const r = q.data.find((x) => x.id === id); if (r) void notifyDecision(profile!.organization_id, r.employee_id, 'Comp-off request', approve, '/comp-off'); }
     await q.reload();
     await refreshProfile();
   }

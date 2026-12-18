@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { showDeviceNotification } from '../lib/push';
+import { useToast } from './Toast';
 import { DeviceNotifToggle } from './DeviceNotifToggle';
 
 interface Notif { id: string; title: string; message: string | null; link: string | null; is_read: boolean; created_at: string }
@@ -18,6 +19,8 @@ const ago = (iso: string) => {
 export default function NotificationBell() {
   const { profile } = useAuth();
   const nav = useNavigate();
+  const toast = useToast();
+  const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<Notif[]>([]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -28,6 +31,8 @@ export default function NotificationBell() {
     const { data, error } = await supabase.from('notifications').select('id, title, message, link, is_read, created_at')
       .eq('user_id', uid).order('created_at', { ascending: false }).limit(15);
     if (!error) setItems((data ?? []) as Notif[]);
+    const c = await supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_read', false);
+    if (!c.error && c.count !== null) setUnread(c.count);
   }, [uid]);
 
   useEffect(() => {
@@ -43,10 +48,12 @@ export default function NotificationBell() {
       (payload) => {
         const n = payload.new as Notif;
         setItems((l) => [n, ...l.filter((x) => x.id !== n.id)].slice(0, 15));
+        if (!n.is_read) setUnread((c) => c + 1);
+        toast.notify(n.title, n.message, n.link ? () => nav(n.link!) : undefined);
         void showDeviceNotification(n.title, n.message ?? '');
       }).subscribe();
     return () => { void supabase.removeChannel(ch); };
-  }, [uid]);
+  }, [uid, toast, nav]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,18 +62,18 @@ export default function NotificationBell() {
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
 
-  const unread = items.filter((n) => !n.is_read).length;
-
   async function click(n: Notif) {
     setOpen(false);
     if (!n.is_read) {
       setItems((l) => l.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
+      setUnread((c) => Math.max(0, c - 1));
       await supabase.from('notifications').update({ is_read: true }).eq('id', n.id);
     }
     if (n.link) nav(n.link);
   }
   async function markAll() {
     setItems((l) => l.map((x) => ({ ...x, is_read: true })));
+    setUnread(0);
     await supabase.from('notifications').update({ is_read: true }).eq('user_id', uid!).eq('is_read', false);
   }
 
@@ -75,7 +82,7 @@ export default function NotificationBell() {
       <button onClick={() => { setOpen((o) => !o); if (!open) void load(); }} aria-label="Notifications"
         className="relative grid h-9 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
-        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">{unread > 9 ? '9+' : unread}</span>}
+        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
         <div className="fixed inset-x-3 top-16 z-50 max-h-[75vh] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-2 md:w-80 dark:border-slate-700 dark:bg-slate-900">

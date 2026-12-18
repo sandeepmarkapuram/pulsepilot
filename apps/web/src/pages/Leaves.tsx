@@ -11,7 +11,6 @@ import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
-import { notifyDecision } from '../lib/notify';
 import { findLeaveOverlap, bookedDates } from '../lib/leaveOverlap';
 import { leaveInsights } from '../lib/insights';
 
@@ -77,7 +76,6 @@ export default function Leaves() {
     setError(null);
     const { error: err } = await supabase.rpc('decide_leave', { p_id: id, p_approve: approve });
     if (err) { setError(err.message); toast.error(`Couldn't update the request: ${err.message}`); }
-    else { const r = q.data.find((x) => x.id === id); if (r) void notifyDecision(profile!.organization_id, r.employee_id, 'Leave request', approve, '/leaves'); }
     await q.reload();
     await refreshProfile();
   }
