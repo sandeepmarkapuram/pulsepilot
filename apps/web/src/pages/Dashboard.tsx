@@ -9,6 +9,7 @@ import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { hasAppAccess, isAdminRole, isManagerRole } from '../lib/roles';
 import { daysUntilAnnual, fmtDate, isWeekend, ymd } from '../lib/dates';
+import { notifyAnnouncement } from '../lib/notify';
 import type { FlashNews, Holiday } from '../lib/types';
 import { useTeamLeaves } from '../lib/useTeamLeaves';
 import HrCopilot from '../components/HrCopilot';
@@ -65,6 +66,7 @@ export default function Dashboard() {
     setNewsErr(null);
     const r = await supabase.from('flash_news').insert({ title: title.trim(), body: body.trim() || null, organization_id: profile!.organization_id, created_by: profile!.id });
     if (r.error) { setNewsErr(r.error.message); toast.error(`Couldn't post announcement: ${r.error.message}`); return; }
+    void notifyAnnouncement(profile!, title.trim());
     setTitle(''); setBody(''); await news.reload();
   }
   const [drafting, setDrafting] = useState(false);

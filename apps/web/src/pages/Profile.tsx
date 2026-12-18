@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import { fmtDate } from '../lib/dates';
 import { TIER_LABEL } from '../lib/roles';
+import { DeviceNotifToggle } from '../components/DeviceNotifToggle';
 import type { Profile as ProfileRow } from '../lib/types';
 
 const PHONE_RE = /^\+?[0-9][0-9\s\-()]{6,18}$/;
@@ -39,6 +40,7 @@ export default function Profile() {
     <>
       <PageHeader title="My Profile" subtitle="Your employment details and contact information." />
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Device notifications"><DeviceNotifToggle /></Card>
         <Card title="Employment details">
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Row label="Full name">{m.full_name}</Row>

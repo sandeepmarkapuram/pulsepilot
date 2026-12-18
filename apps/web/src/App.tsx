@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { hasAppAccess } from './lib/roles';
+import PwaUpdater from './components/PwaUpdater';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import SetPassword from './pages/SetPassword';
@@ -35,6 +36,8 @@ export default function App() {
   if (!hasAppAccess(profile, 'pulsepilot')) return <NoAccess />;
   if (profile.must_reset_password) return <SetPassword forced />;
   return (
+    <>
+    <PwaUpdater />
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
@@ -49,5 +52,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   );
 }

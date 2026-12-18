@@ -6,6 +6,7 @@ import { fmtElapsed, fmtTime, ymd } from '../lib/dates';
 import type { Attendance } from '../lib/types';
 import { Badge, Button, Card, ErrorNote, statusTone } from './ui';
 import { useToast } from './Toast';
+import { notifyAttendance } from '../lib/notify';
 
 /** Check In / Check Out with live elapsed time. `onChange` lets the host refresh related data. */
 export default function CheckInCard({ onChange }: { onChange?: () => void }) {
@@ -39,6 +40,7 @@ export default function CheckInCard({ onChange }: { onChange?: () => void }) {
         const hours = Math.round(((out.getTime() - new Date(row.check_in_at).getTime()) / 3_600_000) * 100) / 100;
         unwrap(await supabase.from('attendance_logs').update({ check_out_at: out.toISOString(), total_hours: hours, status: hours < 4 ? 'Half Day' : 'Present' }).eq('id', row.id).select().single(), null);
       }
+      void notifyAttendance(profile!, row ? 'out' : 'in');
       await q.reload();
       onChange?.();
     } catch (e) { const m = e instanceof Error ? e.message : 'Failed'; setError(m); toast.error(m); }

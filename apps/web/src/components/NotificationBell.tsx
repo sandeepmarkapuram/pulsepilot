@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { showDeviceNotification } from '../lib/push';
+import { DeviceNotifToggle } from './DeviceNotifToggle';
 
 interface Notif { id: string; title: string; message: string | null; link: string | null; is_read: boolean; created_at: string }
 
@@ -35,6 +37,18 @@ export default function NotificationBell() {
   }, [load]);
 
   useEffect(() => {
+    if (!uid) return;
+    const ch = supabase.channel(`notif-${uid}`).on('postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` },
+      (payload) => {
+        const n = payload.new as Notif;
+        setItems((l) => [n, ...l.filter((x) => x.id !== n.id)].slice(0, 15));
+        void showDeviceNotification(n.title, n.message ?? '');
+      }).subscribe();
+    return () => { void supabase.removeChannel(ch); };
+  }, [uid]);
+
+  useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener('mousedown', h);
@@ -64,11 +78,12 @@ export default function NotificationBell() {
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">{unread > 9 ? '9+' : unread}</span>}
       </button>
       {open && (
-        <div className="absolute left-0 z-50 mt-2 w-80 max-w-[85vw] rounded-xl border border-slate-200 bg-white shadow-xl md:left-auto md:right-0 dark:border-slate-700 dark:bg-slate-900">
+        <div className="fixed inset-x-3 top-16 z-50 max-h-[75vh] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-2 md:w-80 dark:border-slate-700 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
             <span className="text-sm font-bold">Notifications</span>
             <button onClick={() => void markAll()} disabled={unread === 0} className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-400">Mark all as read</button>
           </div>
+          <div className="border-b border-slate-200 px-4 py-2 dark:border-slate-800"><DeviceNotifToggle compact /></div>
           <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
             {items.length === 0 && <li className="p-6 text-center text-sm text-slate-500"><div className="font-medium">You're all caught up.</div><div className="text-xs">Approvals and updates will show up here.</div></li>}
             {items.map((n) => (
