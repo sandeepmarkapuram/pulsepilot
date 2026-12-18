@@ -70,7 +70,7 @@ export default function NotificationBell() {
             <button onClick={() => void markAll()} disabled={unread === 0} className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-400">Mark all as read</button>
           </div>
           <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
-            {items.length === 0 && <li className="p-6 text-center text-sm text-slate-500">You're all caught up.</li>}
+            {items.length === 0 && <li className="p-6 text-center text-sm text-slate-500"><div className="font-medium">You're all caught up.</div><div className="text-xs">Approvals and updates will show up here.</div></li>}
             {items.map((n) => (
               <li key={n.id}>
                 <button onClick={() => void click(n)} className={`block w-full px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 ${n.is_read ? '' : 'bg-indigo-50/60 dark:bg-indigo-950/30'}`}>

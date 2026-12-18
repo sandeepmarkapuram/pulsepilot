@@ -65,7 +65,12 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
 export const ErrorNote = ({ message }: { message: string | null }) =>
   message ? <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-950 dark:text-rose-300">{message}</p> : null;
 
-export const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">{children}</p>;
+export const Empty = ({ children, hint }: { children: ReactNode; hint?: ReactNode }) => (
+  <div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
+    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">{children}</p>
+    {hint && <p className="max-w-xs text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
+  </div>
+);
 export const Spinner = () => <p className="py-6 text-center text-sm text-slate-500">Loading…</p>;
 
 export const th = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400';

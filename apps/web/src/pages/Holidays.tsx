@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls } from '../components/ui';
 import { isAdminRole } from '../lib/roles';
@@ -9,6 +10,7 @@ import type { Holiday } from '../lib/types';
 
 export default function Holidays() {
   const { profile } = useAuth();
+  const toast = useToast();
   const isAdmin = isAdminRole(profile?.role);
   const [year, setYear] = useState(new Date().getFullYear());
   const q = useAsync(async () => unwrap(await supabase.from('holiday_calendar').select('*').order('holiday_date'), [] as Holiday[]), [] as Holiday[]);
@@ -30,13 +32,14 @@ export default function Holidays() {
     const r = editing
       ? await supabase.from('holiday_calendar').update(row).eq('id', editing.id)
       : await supabase.from('holiday_calendar').insert({ ...row, organization_id: profile!.organization_id });
-    if (r.error) return setError(/duplicate/i.test(r.error.message) ? 'A holiday already exists on that date.' : r.error.message);
+    if (r.error) { const m = /duplicate/i.test(r.error.message) ? 'A holiday already exists on that date.' : r.error.message; setError(m); toast.error(m); return; }
+    toast.success(editing ? 'Holiday updated.' : 'Holiday added.');
     reset(); await q.reload();
   }
   async function remove(h: Holiday) {
     if (!window.confirm(`Delete "${h.name}"?`)) return;
     const r = await supabase.from('holiday_calendar').delete().eq('id', h.id);
-    if (r.error) setError(r.error.message);
+    if (r.error) { setError(r.error.message); toast.error(`Couldn't delete holiday: ${r.error.message}`); }
     await q.reload();
   }
 
@@ -46,7 +49,7 @@ export default function Holidays() {
         action={<div className="flex items-center gap-2"><Button variant="ghost" onClick={() => setYear(year - 1)}>‹</Button><span className="w-14 text-center font-semibold">{year}</span><Button variant="ghost" onClick={() => setYear(year + 1)}>›</Button></div>} />
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title={`${year} holidays (${list.length})`} className="lg:col-span-2">
-          {q.loading ? <Spinner /> : list.length === 0 ? <Empty>No holidays listed for {year}.</Empty> : (
+          {q.loading ? <Spinner /> : list.length === 0 ? <Empty hint={isAdmin ? 'Use the form to add the first holiday.' : 'Ask your admin to add the company holidays.'}>No holidays listed for {year}.</Empty> : (
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
               {list.map((h) => {
                 const d = parseYmd(h.holiday_date);

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls, statusTone, td, th } from '../components/ui';
 import { supabase } from '../lib/supabase';
@@ -12,6 +13,7 @@ import { compOffInsights, type InsightMap } from '../lib/insights';
 
 export default function CompOff() {
   const { profile, isManager, refreshProfile } = useAuth();
+  const toast = useToast();
   const { name } = useMembers();
   const q = useAsync(async () => unwrap(await supabase.from('comp_off_requests').select('*').order('created_at', { ascending: false }), [] as CompOffRequest[]), [] as CompOffRequest[]);
   const hol = useAsync(async () => unwrap(await supabase.from('holiday_calendar').select('*'), [] as Holiday[]), [] as Holiday[]);
@@ -37,13 +39,13 @@ export default function CompOff() {
       void notifyApprovers(profile!, 'New comp-off request', `${profile!.full_name} requested comp-off for ${fmtDate(date)}.`, '/comp-off');
       setDate(''); setReason('');
       await q.reload();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
+    } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit comp-off request: ${m}`); }
     finally { setBusy(false); }
   }
   async function decide(id: string, approve: boolean) {
     setError(null);
     const { error: err } = await supabase.rpc('decide_comp_off', { p_id: id, p_approve: approve });
-    if (err) setError(err.message);
+    if (err) { setError(err.message); toast.error(`Couldn't update the request: ${err.message}`); }
     else { const r = q.data.find((x) => x.id === id); if (r) void notifyDecision(profile!.organization_id, r.employee_id, 'Comp-off request', approve, '/comp-off'); }
     await q.reload();
     await refreshProfile();
@@ -72,7 +74,7 @@ export default function CompOff() {
           {isManager && (
             <Card title={`Pending approvals (${pending.length})`}>
               {pending.length > 0 && <BriefBar ai={ai} />}
-              {pending.length === 0 ? <Empty>Nothing waiting for approval.</Empty> : (
+              {pending.length === 0 ? <Empty hint="New requests from your team will appear here.">Nothing waiting for approval.</Empty> : (
                 <ul className="divide-y divide-slate-200 dark:divide-slate-800">
                   {pending.map((r) => (
                     <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -85,7 +87,7 @@ export default function CompOff() {
             </Card>
           )}
           <Card title="My requests">
-            {q.loading ? <Spinner /> : mine.length === 0 ? <Empty>No comp-off requests yet.</Empty> : (
+            {q.loading ? <Spinner /> : mine.length === 0 ? <Empty hint="Worked a weekend or holiday? Submit a request with the form.">No comp-off requests yet.</Empty> : (
               <table className="w-full"><thead><tr><th className={th}>Date worked</th><th className={th}>Reason</th><th className={th}>Status</th></tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {mine.map((r) => <tr key={r.id}><td className={td}>{fmtDate(r.worked_date)}</td><td className={td}>{r.reason ?? '—'}</td><td className={td}><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}

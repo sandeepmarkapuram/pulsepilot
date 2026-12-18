@@ -53,7 +53,7 @@ export default function AttendancePage() {
         {(isManagerRole(profile?.role) || isAdminRole(profile?.role)) && <ExportCsv />}
         <RegularizationApprovals />
         <Card title="Daily log" action={<Button variant="ghost" onClick={() => setModal({})}>Regularize a Missed Day</Button>}>
-          {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty>No attendance recorded this month.</Empty> : (
+          {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty hint="Use the Check in button above to log your first day, or regularize a missed day.">No attendance recorded this month.</Empty> : (
             <div className="overflow-x-auto">
               <table className="w-full"><thead><tr><th className={th}>Date</th><th className={th}>Check in</th><th className={th}>Check out</th><th className={th}>Total hours</th><th className={th}>Status</th><th className={th}>Regularization</th></tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">

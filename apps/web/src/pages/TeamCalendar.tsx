@@ -59,7 +59,7 @@ export default function TeamCalendar() {
           </div>
         </Card>
         <Card title={fmtDate(selected, { weekday: 'long', day: 'numeric', month: 'long' })}>
-          {selHol.length === 0 && selLeaves.length === 0 ? <Empty>No one is out and no holiday on this day.</Empty> : (
+          {selHol.length === 0 && selLeaves.length === 0 ? <Empty hint="Pick another day, or check the whole month for leave markers.">No one is out and no holiday on this day.</Empty> : (
             <ul className="space-y-2 text-sm">
               {selHol.map((h) => <li key={h.id}><span className="mr-2 inline-block h-2 w-2 rounded-full bg-amber-500" /><b>{h.name}</b> · Holiday</li>)}
               {selLeaves.map((l) => <li key={`${l.employee_id}${l.start_date}`}><span className={`mr-2 inline-block h-2 w-2 rounded-full ${COLORS[l.leave_type] ?? 'bg-slate-500'}`} /><b>{l.full_name}</b> · {l.leave_type}<div className="ml-4 text-xs text-slate-500">{fmtDate(l.start_date)} → {fmtDate(l.end_date)}</div></li>)}

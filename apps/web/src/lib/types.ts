@@ -16,6 +16,9 @@ export interface Profile {
   earned_leave_balance: number;
   comp_off_balance: number;
   allowed_apps?: string[] | null;
+  phone?: string | null;
+  location?: string | null;
+  bio?: string | null;
 }
 
 export type Status = 'Pending' | 'Approved' | 'Rejected';

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import CheckInCard from '../components/CheckInCard';
 import { Badge, Button, Card, Empty, ErrorNote, inputCls, PageHeader } from '../components/ui';
@@ -28,6 +29,7 @@ const when = (d: number) => (d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `In ${d}
 
 export default function Dashboard() {
   const { profile } = useAuth();
+  const toast = useToast();
   const isAdminOrMgr = isAdminRole(profile?.role);
   const isManager = isManagerRole(profile!.role);
   const { members } = useMembers();
@@ -62,7 +64,7 @@ export default function Dashboard() {
     e.preventDefault();
     setNewsErr(null);
     const r = await supabase.from('flash_news').insert({ title: title.trim(), body: body.trim() || null, organization_id: profile!.organization_id, created_by: profile!.id });
-    if (r.error) return setNewsErr(r.error.message);
+    if (r.error) { setNewsErr(r.error.message); toast.error(`Couldn't post announcement: ${r.error.message}`); return; }
     setTitle(''); setBody(''); await news.reload();
   }
   const [drafting, setDrafting] = useState(false);
@@ -72,12 +74,12 @@ export default function Dashboard() {
       const r = await polishText('flash_news', [title, body].filter(Boolean).join(' - '));
       if (r.title) setTitle(r.title);
       setBody(r.text);
-    } catch (e) { setNewsErr(e instanceof Error ? e.message : 'AI failed'); }
+    } catch (e) { const m = e instanceof Error ? e.message : 'AI failed'; setNewsErr(m); toast.error(m); }
     finally { setDrafting(false); }
   }
   async function archive(id: string) {
     const r = await supabase.from('flash_news').update({ is_active: false }).eq('id', id);
-    if (r.error) setNewsErr(r.error.message);
+    if (r.error) { setNewsErr(r.error.message); toast.error(`Couldn't archive announcement: ${r.error.message}`); }
     await news.reload();
   }
 
@@ -109,7 +111,7 @@ export default function Dashboard() {
             <><div className="text-xl font-bold">{holiday.data.name}</div>
               <div className="text-sm text-slate-600 dark:text-slate-400">{fmtDate(holiday.data.holiday_date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
               <div className="mt-2"><Badge tone="indigo">{when(daysUntilAnnualExact(holiday.data.holiday_date))}</Badge></div></>
-          ) : <Empty>No upcoming holidays.</Empty>}
+          ) : <Empty hint="Add holidays from the Holidays page.">No upcoming holidays.</Empty>}
           <ErrorNote message={holiday.error} />
         </Card>
 
@@ -165,7 +167,7 @@ export default function Dashboard() {
               <div className="flex gap-2"><Button type="submit" disabled={!title.trim()}>Post</Button><Button type="button" variant="ghost" disabled={drafting || !title.trim() || !aiEnabled} title={aiEnabled ? undefined : AI_MISSING_MSG} onClick={() => void draft()}>{drafting ? 'Drafting…' : '✨ Draft with AI'}</Button></div>
             </form>
           )}
-          {news.data.length === 0 ? <Empty>No announcements.</Empty> : (
+          {news.data.length === 0 ? <Empty hint={isAdminOrMgr ? 'Post the first announcement using the form above.' : 'Announcements from your admins will show up here.'}>No announcements.</Empty> : (
             <ul className="space-y-3">
               {news.data.map((n) => (
                 <li key={n.id} className="rounded-lg border-l-4 border-indigo-500 bg-slate-50 p-3 dark:bg-slate-800/60">
@@ -181,7 +183,7 @@ export default function Dashboard() {
         </Card>
 
         <Card title="Birthdays & anniversaries (30 days)">
-          {events.length === 0 ? <Empty>Nothing in the next 30 days.</Empty> : (
+          {events.length === 0 ? <Empty hint="Add birthdays and joining dates on the Employees page.">Nothing in the next 30 days.</Empty> : (
             <ul className="space-y-2 text-sm">
               {events.map((e) => (
                 <li key={e.key} className="flex items-center justify-between gap-2">

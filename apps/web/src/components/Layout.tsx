@@ -6,7 +6,7 @@ import NotificationBell from './NotificationBell';
 
 const links = [
   ['/', 'Dashboard'], ['/attendance', 'Attendance'], ['/leaves', 'Leaves'], ['/comp-off', 'Comp-Off'],
-  ['/calendar', 'Team Calendar'], ['/holidays', 'Holidays'], ['/appreciations', 'High-Fives'], ['/employees', 'Employees'],
+  ['/calendar', 'Team Calendar'], ['/holidays', 'Holidays'], ['/appreciations', 'High-Fives'], ['/employees', 'Employees'], ['/profile', 'My Profile'],
 ] as const;
 
 export default function Layout() {
@@ -41,7 +41,7 @@ export default function Layout() {
           </button>
         </nav>
         <div className="hidden border-t border-slate-200 p-4 md:mt-6 md:block dark:border-slate-800">
-          <div className="truncate text-sm font-semibold">{profile?.full_name}</div>
+          <NavLink to="/profile" className="block truncate text-sm font-semibold hover:underline">{profile?.full_name}</NavLink>
           <div className="mb-2 text-xs text-slate-500 dark:text-slate-400">{TIER_LABEL[tier]}</div>
           <button onClick={() => void signOut()} className="text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-400">Sign out</button>
         </div>

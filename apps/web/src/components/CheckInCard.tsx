@@ -5,10 +5,12 @@ import { unwrap, useAsync } from '../lib/useAsync';
 import { fmtElapsed, fmtTime, ymd } from '../lib/dates';
 import type { Attendance } from '../lib/types';
 import { Badge, Button, Card, ErrorNote, statusTone } from './ui';
+import { useToast } from './Toast';
 
 /** Check In / Check Out with live elapsed time. `onChange` lets the host refresh related data. */
 export default function CheckInCard({ onChange }: { onChange?: () => void }) {
   const { profile } = useAuth();
+  const toast = useToast();
   const today = ymd(new Date());
   const q = useAsync(async () => {
     const r = await supabase.from('attendance_logs').select('*').eq('employee_id', profile!.id).eq('work_date', today).maybeSingle();
@@ -39,7 +41,7 @@ export default function CheckInCard({ onChange }: { onChange?: () => void }) {
       }
       await q.reload();
       onChange?.();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Failed'); }
+    } catch (e) { const m = e instanceof Error ? e.message : 'Failed'; setError(m); toast.error(m); }
     finally { setBusy(false); }
   }
 

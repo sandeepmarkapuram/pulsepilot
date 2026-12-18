@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '../components/Toast';
 
 /** Runs `fn` on mount and whenever `reload()` is called. Errors are surfaced, not thrown. */
 export function useAsync<T>(fn: () => Promise<T>, initial: T) {
   const [data, setData] = useState<T>(initial);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const reload = useCallback(async () => {
     setError(null);
     try { setData(await fnRef.current()); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      toastRef.current.error(`Couldn't load data: ${msg}`);
+    }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
