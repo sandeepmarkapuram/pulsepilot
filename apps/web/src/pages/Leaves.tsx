@@ -7,6 +7,7 @@ import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { isManagerRole } from '../lib/roles';
 import { fmtDate, nonWorkingReason, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
+import LeaveCalendar from '../components/LeaveCalendar';
 import { fetchHolidayMap } from '../lib/holidays';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
@@ -93,10 +94,9 @@ export default function Leaves() {
                 {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}{t.balance ? ` (${Number(profile![t.balance])} left)` : ''}</option>)}
               </select>
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="From"><input className={inputCls} type="date" required value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} /></Field>
-              <Field label="To"><input className={inputCls} type="date" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
-            </div>
+            <Field label={`Dates: ${fmtDate(start)}${end !== start ? ` → ${fmtDate(end)}` : ''}`}>
+              <LeaveCalendar start={start} end={end} holidays={hmap} onChange={(s, e) => { setStart(s); setEnd(e); }} />
+            </Field>
             <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends &amp; holidays excluded)</p>
             {zeroMsg && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">{zeroMsg}</p>}
             <Field label="Reason *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
