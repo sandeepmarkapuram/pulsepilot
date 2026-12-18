@@ -7,7 +7,7 @@ import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { fmtDate, isWeekend, parseYmd, ymd, type HolidayMap } from '../lib/dates';
 import type { CompOffRequest, Holiday } from '../lib/types';
-import DatePickerCalendar from '../components/DatePickerCalendar';
+import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
 import { notifyApprovers, notifyDecision } from '../lib/notify';
@@ -69,7 +69,8 @@ export default function CompOff() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Apply for comp-off">
           <form onSubmit={apply} className="space-y-3">
-            <Field label="Date worked (weekend or holiday)"><DatePickerCalendar mode="non_working_days" holidays={hmap} start={date} maxDate={ymd(new Date())} onChange={(s) => setDate(s)} /></Field>
+            <DatePickerField label="Date worked (weekend or holiday)" mode="non_working_days" holidays={hmap} value={date} maxDate={ymd(new Date())} onChange={setDate} />
+            <p className="text-xs text-slate-500 dark:text-slate-400">Only weekends and company holidays can be selected for Comp-Off.</p>
             <Field label="Reason / work done *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
             <ErrorNote message={error} />
             <Button type="submit" disabled={busy} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>

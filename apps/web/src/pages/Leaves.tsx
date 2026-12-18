@@ -6,8 +6,8 @@ import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { isManagerRole } from '../lib/roles';
-import { fmtDate, nonWorkingReason, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
-import DatePickerCalendar from '../components/DatePickerCalendar';
+import { fmtDate, nonWorkingReason, workingDaysBetween, type HolidayMap } from '../lib/dates';
+import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
@@ -28,10 +28,9 @@ export default function Leaves() {
   const toast = useToast();
   const { name } = useMembers();
   const q = useAsync(async () => unwrap(await supabase.from('leave_requests').select('*').order('created_at', { ascending: false }), [] as LeaveRequest[]), [] as LeaveRequest[]);
-  const today = ymd(new Date());
   const [type, setType] = useState<LeaveType>('Casual');
-  const [start, setStart] = useState(today);
-  const [end, setEnd] = useState(today);
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,9 +38,9 @@ export default function Leaves() {
 
   const [hmap, setHmap] = useState<HolidayMap>(new Map());
   useEffect(() => { void fetchHolidayMap().then(setHmap); }, []);
-  const days = end >= start ? workingDaysBetween(start, end, hmap) : 0;
+  const days = start && end && end >= start ? workingDaysBetween(start, end, hmap) : 0;
   let zeroMsg: string | null = null;
-  if (end >= start && days === 0) {
+  if (start && end && end >= start && days === 0) {
     const r = start === end ? nonWorkingReason(start, hmap) : null;
     zeroMsg = r === 'weekend' ? 'Selected date falls on a weekend. Leaves cannot be applied on weekends.'
       : r ? `Selected date is a company holiday (${r}). Leaves cannot be applied on holidays.`
@@ -55,6 +54,7 @@ export default function Leaves() {
     setError(null);
     if (!reason.trim()) return setReasonError('Please enter a reason for your leave request.');
     setReasonError(null);
+    if (!start || !end) return setError('Please select both From and To dates.');
     if (end < start) return setError('End date cannot be before start date.');
     if (start === end && nonWorkingReason(start, hmap)) return setError(zeroMsg ?? 'Leaves cannot be applied on weekends or company holidays.');
     if (days <= 0) return setError(zeroMsg ?? 'Pick a range that includes at least one working day.');
@@ -63,7 +63,7 @@ export default function Leaves() {
     try {
       unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() }).select().single(), null);
       void notifyApprovers(profile!, 'New leave request', `${profile!.full_name} requested ${days}d ${type} leave (${fmtDate(start)} → ${fmtDate(end)}).`, '/leaves');
-      setReason('');
+      setReason(''); setStart(''); setEnd('');
       await q.reload();
     } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit leave request: ${m}`); }
     finally { setBusy(false); }
@@ -96,9 +96,11 @@ export default function Leaves() {
                 {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}{t.balance ? ` (${Number(profile![t.balance])} left)` : ''}</option>)}
               </select>
             </Field>
-            <Field label={`Dates: ${fmtDate(start)}${end !== start ? ` → ${fmtDate(end)}` : ''}`}>
-              <DatePickerCalendar mode="working_days" start={start} end={end} holidays={hmap} onChange={(s, e) => { setStart(s); setEnd(e); }} />
-            </Field>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+              <DatePickerField label="From Date" mode="working_days" holidays={hmap} value={start} onChange={(v) => { setStart(v); if (!end || end < v) setEnd(v); }} />
+              <DatePickerField label="To Date" mode="working_days" holidays={hmap} value={end} minDate={start || undefined} onChange={setEnd} />
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Weekends and company holidays are disabled.</p>
             <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends &amp; holidays excluded)</p>
             {zeroMsg && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">{zeroMsg}</p>}
             <Field label="Reason *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
