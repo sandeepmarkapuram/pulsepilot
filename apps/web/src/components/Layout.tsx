@@ -12,7 +12,7 @@ const links = [
 export default function Layout() {
   const { profile, orgName, tier, signOut } = useAuth();
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
+    <div className="flex min-h-screen w-full max-w-full min-w-0 flex-col md:flex-row">
       <aside className="border-b border-slate-200 bg-white md:w-60 md:border-b-0 md:border-r dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center gap-2 px-5 py-4">
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-indigo-600 text-sm font-bold text-white">P</span>
@@ -22,7 +22,7 @@ export default function Layout() {
           </div>
           <div className="ml-auto"><NotificationBell /></div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:pb-0">
+        <nav className="flex max-w-full gap-1 overflow-x-auto no-scrollbar px-3 pb-3 md:flex-col md:pb-0">
           {links.map(([to, label]) => (
             <NavLink key={to} to={to} end={to === '/'}
               className={({ isActive }) => `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${isActive
@@ -46,7 +46,7 @@ export default function Layout() {
           <button onClick={() => void signOut()} className="text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-400">Sign out</button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 p-4 sm:p-8">
+      <main className="w-full max-w-full min-w-0 flex-1 p-4 sm:p-8">
         <div className="mx-auto max-w-6xl"><Outlet /></div>
       </main>
     </div>

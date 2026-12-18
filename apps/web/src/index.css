@@ -1,7 +1,11 @@
 @import 'tailwindcss';
 
 :root { color-scheme: light dark; }
-html, body, #root { overflow-x: hidden; max-width: 100vw; }
+html, body, #root { width: 100%; max-width: 100vw; overflow-x: hidden; touch-action: pan-x pan-y; }
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+@media (max-width: 767px) { input, select, textarea { font-size: 16px !important; } }
+aside, header { padding-top: env(safe-area-inset-top); }
 body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; }
 
 /* Leave calendar (react-day-picker) – indigo/dark theme */

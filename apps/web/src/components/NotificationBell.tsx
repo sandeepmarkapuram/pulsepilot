@@ -85,7 +85,7 @@ export default function NotificationBell() {
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="fixed inset-x-3 top-16 z-50 max-h-[75vh] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-2 md:w-80 dark:border-slate-700 dark:bg-slate-900">
+        <div className="fixed left-3 right-3 top-16 z-50 w-auto max-w-none max-h-[75dvh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl md:absolute md:left-0 md:right-auto md:top-full md:mt-2 md:w-80 md:max-w-sm md:max-h-[70vh] dark:border-slate-700 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
             <span className="text-sm font-bold">Notifications</span>
             <button onClick={() => void markAll()} disabled={unread === 0} className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-400">Mark all as read</button>
