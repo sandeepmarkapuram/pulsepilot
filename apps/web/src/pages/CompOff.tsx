@@ -1,12 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls, statusTone, td, th } from '../components/ui';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
-import { fmtDate, isWeekend, parseYmd, ymd } from '../lib/dates';
+import { fmtDate, isWeekend, parseYmd, ymd, type HolidayMap } from '../lib/dates';
 import type { CompOffRequest, Holiday } from '../lib/types';
+import DatePickerCalendar from '../components/DatePickerCalendar';
+import { fetchHolidayMap } from '../lib/holidays';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
 import { notifyApprovers, notifyDecision } from '../lib/notify';
 import { compOffInsights, type InsightMap } from '../lib/insights';
@@ -17,6 +19,8 @@ export default function CompOff() {
   const { name } = useMembers();
   const q = useAsync(async () => unwrap(await supabase.from('comp_off_requests').select('*').order('created_at', { ascending: false }), [] as CompOffRequest[]), [] as CompOffRequest[]);
   const hol = useAsync(async () => unwrap(await supabase.from('holiday_calendar').select('*'), [] as Holiday[]), [] as Holiday[]);
+  const [hmap, setHmap] = useState<HolidayMap>(new Map());
+  useEffect(() => { void fetchHolidayMap().then(setHmap); }, []);
   const [date, setDate] = useState('');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -28,10 +32,11 @@ export default function CompOff() {
     setError(null);
     if (!reason.trim()) return setReasonError('Please enter a reason for your comp-off request.');
     setReasonError(null);
+    if (!date) return setError('Please select the date you worked.');
     const d = parseYmd(date);
-    const isHoliday = hol.data.some((h) => h.holiday_date === date);
+    const isHoliday = hmap.has(date) || hol.data.some((h) => h.holiday_date.slice(0, 10) === date);
     if (d > new Date()) return setError('You can only claim comp-off for a day you have already worked.');
-    if (!isWeekend(d) && !isHoliday) return setError('Comp-off applies only to weekends (Sat/Sun) or company holidays.');
+    if (!isWeekend(d) && !isHoliday) return setError('Comp-Off can only be applied for work done on a weekend or company holiday.');
     if (q.data.some((r) => r.employee_id === profile!.id && r.worked_date === date && r.status !== 'Rejected')) return setError('You already have a request for that date.');
     setBusy(true);
     try {
@@ -64,7 +69,7 @@ export default function CompOff() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Apply for comp-off">
           <form onSubmit={apply} className="space-y-3">
-            <Field label="Date worked (weekend or holiday)"><input className={inputCls} type="date" required max={ymd(new Date())} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+            <Field label="Date worked (weekend or holiday)"><DatePickerCalendar mode="non_working_days" holidays={hmap} start={date} maxDate={ymd(new Date())} onChange={(s) => setDate(s)} /></Field>
             <Field label="Reason / work done *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
             <ErrorNote message={error} />
             <Button type="submit" disabled={busy} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>

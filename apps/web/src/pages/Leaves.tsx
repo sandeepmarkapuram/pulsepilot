@@ -7,7 +7,7 @@ import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { isManagerRole } from '../lib/roles';
 import { fmtDate, nonWorkingReason, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
-import LeaveCalendar from '../components/LeaveCalendar';
+import DatePickerCalendar from '../components/DatePickerCalendar';
 import { fetchHolidayMap } from '../lib/holidays';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
@@ -55,6 +55,8 @@ export default function Leaves() {
     setError(null);
     if (!reason.trim()) return setReasonError('Please enter a reason for your leave request.');
     setReasonError(null);
+    if (end < start) return setError('End date cannot be before start date.');
+    if (start === end && nonWorkingReason(start, hmap)) return setError(zeroMsg ?? 'Leaves cannot be applied on weekends or company holidays.');
     if (days <= 0) return setError(zeroMsg ?? 'Pick a range that includes at least one working day.');
     if (available !== null && days > available) return setError(`You only have ${available} ${meta.label.toLowerCase()} day(s) available.`);
     setBusy(true);
@@ -95,7 +97,7 @@ export default function Leaves() {
               </select>
             </Field>
             <Field label={`Dates: ${fmtDate(start)}${end !== start ? ` → ${fmtDate(end)}` : ''}`}>
-              <LeaveCalendar start={start} end={end} holidays={hmap} onChange={(s, e) => { setStart(s); setEnd(e); }} />
+              <DatePickerCalendar mode="working_days" start={start} end={end} holidays={hmap} onChange={(s, e) => { setStart(s); setEnd(e); }} />
             </Field>
             <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends &amp; holidays excluded)</p>
             {zeroMsg && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">{zeroMsg}</p>}
