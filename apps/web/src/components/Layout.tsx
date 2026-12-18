@@ -35,6 +35,10 @@ export default function Layout() {
             className="whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
             RecruPilot ↗
           </a>}
+          <button onClick={() => void signOut()}
+            className="whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-slate-100 md:hidden dark:text-indigo-400 dark:hover:bg-slate-800">
+            Sign out
+          </button>
         </nav>
         <div className="hidden border-t border-slate-200 p-4 md:mt-6 md:block dark:border-slate-800">
           <div className="truncate text-sm font-semibold">{profile?.full_name}</div>
