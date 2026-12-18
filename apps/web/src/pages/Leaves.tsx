@@ -11,7 +11,8 @@ import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
-import { notifyApprovers, notifyDecision } from '../lib/notify';
+import { notifyDecision } from '../lib/notify';
+import { findLeaveOverlap, bookedDates } from '../lib/leaveOverlap';
 import { leaveInsights } from '../lib/insights';
 
 const TYPES: { value: LeaveType; label: string; balance?: 'casual_leave_balance' | 'sick_leave_balance' | 'earned_leave_balance' | 'comp_off_balance' }[] = [
@@ -46,6 +47,7 @@ export default function Leaves() {
       : r ? `Selected date is a company holiday (${r}). Leaves cannot be applied on holidays.`
       : 'Selected range only includes weekends/holidays. Please choose working days.';
   }
+  const booked = bookedDates(q.data.filter((r) => r.employee_id === profile!.id));
   const meta = TYPES.find((t) => t.value === type)!;
   const available = meta.balance ? Number(profile![meta.balance]) : null;
 
@@ -61,8 +63,10 @@ export default function Leaves() {
     if (available !== null && days > available) return setError(`You only have ${available} ${meta.label.toLowerCase()} day(s) available.`);
     setBusy(true);
     try {
+      const overlap = await findLeaveOverlap(profile!.id, start, end);
+      if (overlap) { setError(overlap); toast.error(overlap); return; }
       unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() }).select().single(), null);
-      void notifyApprovers(profile!, 'New leave request', `${profile!.full_name} requested ${days}d ${type} leave (${fmtDate(start)} → ${fmtDate(end)}).`, '/leaves');
+      // Approver notifications are created by the notify_leave_request DB trigger.
       setReason(''); setStart(''); setEnd('');
       await q.reload();
     } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit leave request: ${m}`); }
@@ -97,8 +101,8 @@ export default function Leaves() {
               </select>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              <DatePickerField label="From Date" mode="working_days" holidays={hmap} value={start} onChange={(v) => { setStart(v); if (!end || end < v) setEnd(v); }} />
-              <DatePickerField label="To Date" mode="working_days" holidays={hmap} value={end} minDate={start || undefined} onChange={setEnd} />
+              <DatePickerField label="From Date" mode="working_days" holidays={hmap} disabledDates={booked} value={start} onChange={(v) => { setStart(v); if (!end || end < v) setEnd(v); }} />
+              <DatePickerField label="To Date" mode="working_days" holidays={hmap} disabledDates={booked} value={end} minDate={start || undefined} onChange={setEnd} />
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">Weekends and company holidays are disabled.</p>
             <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends &amp; holidays excluded)</p>

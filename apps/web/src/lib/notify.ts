@@ -3,22 +3,22 @@ import { tierOf } from './roles';
 
 interface Target { user_id: string; title: string; message: string; link: string }
 
-/** Insert notifications; never throws so core actions are not blocked. */
+/** Insert notifications; logs (never throws) so core actions are not blocked. */
 async function send(orgId: string, rows: Target[]) {
-  try {
-    if (rows.length === 0) return;
-    await supabase.from('notifications').insert(rows.map((r) => ({ ...r, organization_id: orgId })));
-  } catch { /* fail silently */ }
+  if (rows.length === 0) return;
+  const { error } = await supabase.from('notifications').insert(rows.map((r) => ({ ...r, organization_id: orgId })));
+  if (error) console.error('Failed to insert notifications:', error.message);
 }
 
 /** Notify approvers (all managers and admins) of a new request. */
 export async function notifyApprovers(p: { id: string; organization_id: string; full_name: string }, title: string, message: string, link: string) {
   try {
-    const { data } = await supabase.from('team_members').select('id, role').eq('organization_id', p.organization_id).eq('is_active', true).neq('id', p.id);
+    const { data, error } = await supabase.from('team_members').select('id, role').eq('organization_id', p.organization_id).eq('is_active', true).neq('id', p.id);
+    if (error) { console.error('Failed to load approvers:', error.message); return; }
     const people = data ?? [];
     const to = people.filter((m) => tierOf(m.role) !== 'employee');
     await send(p.organization_id, to.map((m) => ({ user_id: m.id, title, message, link })));
-  } catch { /* fail silently */ }
+  } catch (e) { console.error('notifyApprovers failed:', e); }
 }
 
 /** Notify the requester of an approve/reject decision. */

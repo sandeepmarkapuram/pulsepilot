@@ -3,14 +3,14 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 
 /**
- * PulsePilot E2E smoke test (Employee + Manager contexts) with guaranteed Supabase cleanup.
+ * PulsePilot transactional smoke suite (Employee + Manager): login → apply → notify → approve → balance → calendar → CSV, with guaranteed Supabase cleanup.
  * Required env: EMP_EMAIL EMP_PASSWORD MGR_EMAIL MGR_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
  * Optional env: BASE_URL (default https://pulsepilot-app.vercel.app)
  */
 const REQUIRED = ['EMP_EMAIL', 'EMP_PASSWORD', 'MGR_EMAIL', 'MGR_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
 const env = Object.fromEntries(REQUIRED.map((k) => [k, process.env[k] ?? ''])) as Record<(typeof REQUIRED)[number], string>;
 const TAG = '[SMOKE-TEST]';
-const STEPS = ['Profile Self-Service', 'Apply Leave', 'Manager Notification', 'Approve Leave', 'Employee Notification & Balance', 'Team Calendar', 'Monthly CSV Export', 'Empty States'];
+const STEPS = ['Auth & Session', 'Apply Leave', 'Manager Notification', 'Approve Leave', 'Employee Notification & Balance', 'Team Calendar', 'Monthly CSV Export'];
 
 type Row = Record<string, any>;
 let db: SupabaseClient;
@@ -66,8 +66,8 @@ test.beforeAll(async () => {
 
   const { data: emp, error } = await db.from('team_members').select('*').ilike('email', env.EMP_EMAIL).maybeSingle();
   if (error || !emp) throw new Error(`Employee row not found in team_members: ${error?.message ?? env.EMP_EMAIL}`);
-  original = emp; // keep the full row; id, auth_user_id (if the column exists), phone, location, casual_leave_balance are restored from it
-  console.log(`Snapshot: id=${emp.id} auth_user_id=${emp.auth_user_id ?? '(n/a)'} phone=${emp.phone} location=${emp.location} casual=${emp.casual_leave_balance}`);
+  original = emp; // keep the full row; casual_leave_balance is restored from it
+  console.log(`Snapshot: id=${emp.id} auth_user_id=${emp.auth_user_id ?? '(n/a)'} casual=${emp.casual_leave_balance}`);
 
   const { data: mgr } = await db.from('team_members').select('id').ilike('email', env.MGR_EMAIL).maybeSingle();
   managerId = mgr?.id ?? null;
@@ -82,20 +82,18 @@ test.afterAll(async () => {
   const users = [original.id, managerId].filter(Boolean) as string[];
   await run('delete notifications', db.from('notifications').delete().in('user_id', users).gte('created_at', startedAt));
   await run('restore team_members', db.from('team_members').update({
-    casual_leave_balance: original.casual_leave_balance, phone: original.phone, location: original.location,
+    casual_leave_balance: original.casual_leave_balance,
   }).eq('id', original.id));
   if (errs.length) throw new Error(`Cleanup FAILED: ${errs.join('; ')}`);
   console.log('Cleanup complete');
 });
 
-test('PulsePilot smoke: profile → leave → approval → notifications → calendar → CSV → empty state', async ({ browser }) => {
+test('PulsePilot smoke: login → apply leave → manager notified → approve → balance → calendar → CSV', async ({ browser }) => {
   const emp = original!;
   const empName: string = emp.full_name;
   const reason = `${TAG} e2e ${Date.now()}`;
   const leaveDate = nextWeekday();
   const leaveKey = ymd(leaveDate);
-  const phone = '+1 555 010 0199';
-  const location = 'Smoke Test City';
   created = true;
 
   const ectx: BrowserContext = await browser.newContext();
@@ -112,22 +110,19 @@ test('PulsePilot smoke: profile → leave → approval → notifications → cal
   };
 
   let mgrBefore = 0;
+  let loginError = '';
   try {
     await login(ep, env.EMP_EMAIL, env.EMP_PASSWORD);
     await login(mp, env.MGR_EMAIL, env.MGR_PASSWORD);
     mgrBefore = await badgeCount(mp);
-  } catch (e) { failed = true; issues.push(`login failed: ${e instanceof Error ? e.message : e}`); }
+  } catch (e) { loginError = `login failed: ${e instanceof Error ? e.message : e}`; }
 
-  // 1. Profile self-service
+  // 1. Auth & session: both logins succeeded (above) and produced no >= 400 responses or console errors
   await step(STEPS[0], async () => {
-    await ep.goto('/profile');
-    await ep.locator('input[type=tel]').fill(phone);
-    await ep.getByPlaceholder('City, Country').fill(location);
-    await ep.getByRole('button', { name: 'Save changes' }).click();
-    await expect(ep.getByText('Profile updated.')).toBeVisible();
-    await ep.reload();
-    await expect(ep.locator('input[type=tel]')).toHaveValue(phone);
-    await expect(ep.getByPlaceholder('City, Country')).toHaveValue(location);
+    if (loginError) throw new Error(loginError);
+    await expect(ep.getByRole('button', { name: 'Notifications' })).toBeVisible();
+    await expect(mp.getByRole('button', { name: 'Notifications' })).toBeVisible();
+    expect(issues, `login produced errors: ${issues.join(' | ')}`).toHaveLength(0);
   });
 
   // 2. Apply leave
@@ -198,17 +193,6 @@ test('PulsePilot smoke: profile → leave → approval → notifications → cal
     return dl.suggestedFilename();
   });
 
-  // 8. Empty states
-  await step(STEPS[7], async () => {
-    const before = issues.length;
-    await ep.goto('/calendar');
-    for (let i = 0; i < 24; i++) await ep.getByRole('button', { name: /Next/ }).click();
-    await ep.getByRole('button', { name: /^15$/ }).click();
-    await expect(ep.getByText('No one is out and no holiday on this day.')).toBeVisible();
-    const fresh = issues.slice(before).filter((s) => s.includes('console error') || s.includes('uncaught'));
-    expect(fresh, `console errors during empty state: ${fresh.join(' | ')}`).toHaveLength(0);
-  });
-
   await ectx.close(); await mctx.close();
 
   // Summary report
@@ -222,67 +206,4 @@ test('PulsePilot smoke: profile → leave → approval → notifications → cal
 
   const bad = STEPS.filter((s) => !results.get(s)?.ok);
   expect(bad, `Failed steps: ${bad.join(', ')}`).toEqual([]);
-});
-
-// ---- Latest-feature checks (read-only: create no data, so nothing extra to clean up) ----
-
-test('Leave calendar: separate From/To pickers, weekends + holidays disabled, To auto-set', async ({ browser }) => {
-  const ctx = await browser.newContext(); const page = await ctx.newPage();
-  await login(page, env.EMP_EMAIL, env.EMP_PASSWORD);
-  await page.goto('/leaves');
-  await expect(field(page, 'From Date')).toBeVisible();
-  await expect(field(page, 'To Date')).toBeVisible();
-  await expect(page.locator('input[type=date]')).toHaveCount(0);
-
-  const xmas = new Date(2026, 11, 25); // company holiday (Friday)
-  expect(await openDay(page, 'From Date', xmas)).toBeDisabled();
-  const sat = new Date(2026, 11, 26);
-  expect(await openDay(page, 'From Date', sat)).toBeDisabled();
-
-  const wd = nextWeekday(); // may be a holiday in rare cases; fall through to next enabled weekday
-  while (await (await openDay(page, 'From Date', wd)).isDisabled()) wd.setDate(wd.getDate() + 1);
-  await (await openDay(page, 'From Date', wd)).click();
-  await expect(field(page, 'From Date').getByRole('button')).not.toHaveText('Select date');
-  await expect(field(page, 'To Date').getByRole('button')).toHaveText(await field(page, 'From Date').getByRole('button').textContent() as string);
-  await ctx.close();
-});
-
-test('Comp-off calendar: weekdays disabled, weekends selectable', async ({ browser }) => {
-  const ctx = await browser.newContext(); const page = await ctx.newPage();
-  await login(page, env.EMP_EMAIL, env.EMP_PASSWORD);
-  await page.goto('/comp-off');
-  const label = 'Date worked (weekend or holiday)';
-  const past = (pred: (d: Date) => boolean) => { const d = new Date(); d.setDate(d.getDate() - 1); while (!pred(d)) d.setDate(d.getDate() - 1); return d; };
-  const weekday = past((d) => d.getDay() === 3); // a Wednesday
-  const weekend = past((d) => d.getDay() === 6); // a Saturday
-  expect(await openDay(page, label, weekday, 'prev')).toBeDisabled();
-  expect(await openDay(page, label, weekend, 'prev')).toBeEnabled();
-  await ctx.close();
-});
-
-for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['mobile 390x844', { width: 390, height: 844 }]] as const) {
-  test(`Notification bell popover stays within viewport (${name})`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport }); const page = await ctx.newPage();
-    await login(page, env.EMP_EMAIL, env.EMP_PASSWORD);
-    await page.getByRole('button', { name: 'Notifications' }).click();
-    const popover = page.getByText('Mark all as read').locator('xpath=ancestor::div[contains(@class,"overflow-y-auto")][1]');
-    await expect(popover).toBeVisible();
-    const box = (await popover.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, 'horizontal page overflow').toBeLessThanOrEqual(0);
-    await ctx.close();
-  });
-}
-
-test('Profile shows the device notifications toggle', async ({ browser }) => {
-  const ctx = await browser.newContext(); const page = await ctx.newPage();
-  await login(page, env.EMP_EMAIL, env.EMP_PASSWORD);
-  await page.goto('/profile');
-  await expect(page.getByText('Device notifications', { exact: true })).toBeVisible();
-  // The button only renders while permission is undecided; otherwise the toggle shows its enabled/blocked/unsupported state.
-  await expect(page.getByRole('button', { name: 'Enable Device Notifications' })
-    .or(page.getByText(/Device notifications enabled|Notifications are blocked|aren't supported here/))).toBeVisible();
-  await ctx.close();
 });

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { findLeaveOverlap } from '../lib/leaveOverlap';
 import { Button, ErrorNote, Field, inputCls } from './ui';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -105,6 +106,8 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         if (days <= 0) throw new Error('That range has no working days.');
         const col = result.leave_type === 'Unpaid' ? null : BAL[result.leave_type];
         if (col && days > Number(profile![col])) throw new Error(`You only have ${Number(profile![col])} ${result.leave_type.toLowerCase()} day(s) available.`);
+        const overlap = await findLeaveOverlap(profile!.id, result.start_date, result.end_date);
+        if (overlap) throw new Error(overlap);
         const r = await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: result.leave_type, start_date: result.start_date, end_date: result.end_date, days_count: days, reason: result.reason.trim(), status: 'Pending' });
         if (r.error) throw new Error(r.error.message);
         setDone(`Leave request submitted (${days} day${days > 1 ? 's' : ''}, Pending approval).`);

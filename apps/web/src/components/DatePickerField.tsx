@@ -9,6 +9,7 @@ interface Props {
   value: string;
   minDate?: string;
   maxDate?: string;
+  disabledDates?: string[];
   onChange: (value: string) => void;
 }
 

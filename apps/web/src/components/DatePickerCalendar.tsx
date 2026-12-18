@@ -12,16 +12,19 @@ interface Props {
   minDate?: string;
   /** Disable dates after this YYYY-MM-DD. */
   maxDate?: string;
+  /** Extra YYYY-MM-DD dates to disable (e.g. already-applied leave). */
+  disabledDates?: string[];
   onChange: (value: string) => void;
 }
 
 /** Shared calendar picker. Holiday keys are local YYYY-MM-DD strings, parsed locally (no UTC shift). */
-export default function DatePickerCalendar({ mode, holidays, value, minDate, maxDate, onChange }: Props) {
+export default function DatePickerCalendar({ mode, holidays, value, minDate, maxDate, disabledDates, onChange }: Props) {
   const holidayDates = [...holidays.keys()].map(parseYmd);
   const working = mode === 'working_days';
   const disabled: Matcher[] = working
     ? [{ dayOfWeek: [0, 6] }, ...holidayDates]
     : [(d: Date) => d.getDay() !== 0 && d.getDay() !== 6 && !holidays.has(ymd(d))];
+  if (disabledDates?.length) disabled.push(...disabledDates.map(parseYmd));
   if (minDate) disabled.push({ before: parseYmd(minDate) });
   if (maxDate) disabled.push({ after: parseYmd(maxDate) });
   const common = {
