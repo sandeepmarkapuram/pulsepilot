@@ -27,3 +27,31 @@ export const fmtElapsed = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 };
+
+/** Map of YYYY-MM-DD -> holiday name. */
+export type HolidayMap = Map<string, string>;
+
+/** Why a date is not a working day: 'weekend', the holiday's name, or null if it is a working day. */
+export function nonWorkingReason(date: string, holidays: HolidayMap): string | null {
+  const h = holidays.get(date);
+  if (h) return h;
+  return isWeekend(parseYmd(date)) ? 'weekend' : null;
+}
+
+/** First working day on/after `date`; `reason` is why `date` itself was shifted (null if it wasn't). */
+export function nextWorkingDay(date: string, holidays: HolidayMap): { date: string; reason: string | null } {
+  const reason = nonWorkingReason(date, holidays);
+  const d = parseYmd(date);
+  while (nonWorkingReason(ymd(d), holidays)) d.setDate(d.getDate() + 1);
+  return { date: ymd(d), reason };
+}
+
+/** Mon–Fri days in [start, end] that are not company holidays. */
+export function workingDaysBetween(start: string, end: string, holidays: HolidayMap): number {
+  let n = 0;
+  for (let d = parseYmd(start); d <= parseYmd(end); d.setDate(d.getDate() + 1)) if (!nonWorkingReason(ymd(d), holidays)) n++;
+  return n;
+}
+
+/** "Sat, 19 Dec" */
+export const fmtShortDay = (s: string) => parseYmd(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });

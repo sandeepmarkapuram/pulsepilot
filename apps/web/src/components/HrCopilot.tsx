@@ -3,7 +3,8 @@ import { Button, ErrorNote, Field, inputCls } from './ui';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../lib/ai';
-import { fmtDate, parseYmd, weekdaysBetween, ymd } from '../lib/dates';
+import { fmtDate, fmtShortDay, nextWorkingDay, parseYmd, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
+import { fetchHolidayMap } from '../lib/holidays';
 import { isManagerRole, isAdminRole } from '../lib/roles';
 import type { Holiday } from '../lib/types';
 
@@ -18,13 +19,15 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   const [error, setError] = useState<string | null>(null);
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [hmap, setHmap] = useState<HolidayMap>(new Map());
 
   const [bulk, setBulk] = useState<{ leaves: string[]; compOffs: string[]; regs: string[] } | null>(null);
   const bulkTotal = bulk ? bulk.leaves.length + bulk.compOffs.length + bulk.regs.length : 0;
 
   async function ask(text: string) {
     if (!text.trim()) return;
-    setBusy(true); setError(null); setResult(null); setDone(null); setReasonError(null); setBulk(null);
+    setBusy(true); setError(null); setResult(null); setDone(null); setReasonError(null); setBulk(null); setInfo(null);
     try {
       if (/\bapprove\b.*\b(all|every|pending)\b|\b(all|pending)\b.*\bapprov/i.test(text)) {
         if (!(isManagerRole(profile?.role) || isAdminRole(profile?.role))) {
@@ -47,12 +50,27 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
       const todayAttendance = att.data
         ? `${att.data.status}, checked in ${new Date(att.data.check_in_at as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${att.data.check_out_at ? ', checked out' : ', not checked out'}`
         : 'No check-in yet today';
-      setResult(await askHrCopilot(text, {
+      const res = await askHrCopilot(text, {
         today: ymd(now), weekday: now.toLocaleDateString('en-US', { weekday: 'long' }), name: profile!.full_name,
         balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance) },
         nextHoliday: holiday ? { name: holiday.name, date: holiday.holiday_date } : null,
         todayAttendance,
-      }));
+      });
+      if (res.action === 'apply_leave') {
+        const hm = await fetchHolidayMap();
+        setHmap(hm);
+        const next = nextWorkingDay(res.start_date, hm);
+        if (next.reason) {
+          const tmr = new Date(now); tmr.setDate(tmr.getDate() + 1);
+          const label = res.start_date === ymd(now) ? 'Today' : res.start_date === ymd(tmr) ? 'Tomorrow' : fmtShortDay(res.start_date);
+          const orig = label === fmtShortDay(res.start_date) ? label : `${label} (${fmtShortDay(res.start_date)})`;
+          const why = next.reason === 'weekend' ? 'a weekend' : `a holiday (${next.reason})`;
+          setInfo(`${orig} is ${why}, so the next working day (${fmtShortDay(next.date)}) has been selected.`);
+          res.start_date = next.date;
+          if (res.end_date < next.date) res.end_date = next.date;
+        }
+      }
+      setResult(res);
     } catch (e) { setError(e instanceof Error ? e.message : 'Copilot failed'); }
     finally { setBusy(false); }
   }
@@ -83,7 +101,7 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
     setBusy(true); setError(null);
     try {
       if (result.action === 'apply_leave') {
-        const days = weekdaysBetween(result.start_date, result.end_date);
+        const days = workingDaysBetween(result.start_date, result.end_date, hmap);
         if (days <= 0) throw new Error('That range has no working days.');
         const col = result.leave_type === 'Unpaid' ? null : BAL[result.leave_type];
         if (col && days > Number(profile![col])) throw new Error(`You only have ${Number(profile![col])} ${result.leave_type.toLowerCase()} day(s) available.`);
@@ -126,12 +144,13 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         </div>
       )}
       {result?.action === 'answer_question' && <p className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.answer}</p>}
+      {result && result.action !== 'answer_question' && info && <p role="status" className="mt-3 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">{info}</p>}
       {result && result.action !== 'answer_question' && (
         <div className="mt-3 rounded-lg border border-slate-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
           {result.action === 'apply_leave' ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="font-semibold">Request</dt><dd>{result.leave_type} leave</dd>
-              <dt className="font-semibold">Dates</dt><dd>{fmtDate(result.start_date)} → {fmtDate(result.end_date)} ({weekdaysBetween(result.start_date, result.end_date)} working day(s))</dd>
+              <dt className="font-semibold">Dates</dt><dd>{fmtDate(result.start_date)} → {fmtDate(result.end_date)} ({workingDaysBetween(result.start_date, result.end_date, hmap)} working day(s))</dd>
               <dt className="font-semibold">Reason *</dt><dd><Field label="" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={2} required aria-label="Reason" aria-invalid={!!reasonError} value={result.reason ?? ''} onChange={(e) => { setResult({ ...result, reason: e.target.value }); if (reasonError) setReasonError(null); }} /></Field></dd>
             </dl>
           ) : (
@@ -142,7 +161,7 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
               <dt className="font-semibold">Reason *</dt><dd><Field label="" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={2} required aria-label="Reason" aria-invalid={!!reasonError} value={result.reason ?? ''} onChange={(e) => { setResult({ ...result, reason: e.target.value }); if (reasonError) setReasonError(null); }} /></Field></dd>
             </dl>
           )}
-          <div className="mt-3 flex gap-2"><Button variant="success" disabled={busy} onClick={() => void confirm()}>{busy ? 'Submitting…' : 'Confirm & Submit'}</Button><Button variant="ghost" onClick={() => { setResult(null); setReasonError(null); }}>Cancel</Button></div>
+          <div className="mt-3 flex gap-2"><Button variant="success" disabled={busy} onClick={() => void confirm()}>{busy ? 'Submitting…' : 'Confirm & Submit'}</Button><Button variant="ghost" onClick={() => { setResult(null); setInfo(null); setReasonError(null); }}>Cancel</Button></div>
         </div>
       )}
     </section>

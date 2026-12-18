@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls, statusTone, td, th } from '../components/ui';
@@ -6,7 +6,8 @@ import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { isManagerRole } from '../lib/roles';
-import { fmtDate, weekdaysBetween, ymd } from '../lib/dates';
+import { fmtDate, nonWorkingReason, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
+import { fetchHolidayMap } from '../lib/holidays';
 import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
 import { notifyApprovers, notifyDecision } from '../lib/notify';
@@ -35,7 +36,16 @@ export default function Leaves() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const days = end >= start ? weekdaysBetween(start, end) : 0;
+  const [hmap, setHmap] = useState<HolidayMap>(new Map());
+  useEffect(() => { void fetchHolidayMap().then(setHmap); }, []);
+  const days = end >= start ? workingDaysBetween(start, end, hmap) : 0;
+  let zeroMsg: string | null = null;
+  if (end >= start && days === 0) {
+    const r = start === end ? nonWorkingReason(start, hmap) : null;
+    zeroMsg = r === 'weekend' ? 'Selected date falls on a weekend. Leaves cannot be applied on weekends.'
+      : r ? `Selected date is a company holiday (${r}). Leaves cannot be applied on holidays.`
+      : 'Selected range only includes weekends/holidays. Please choose working days.';
+  }
   const meta = TYPES.find((t) => t.value === type)!;
   const available = meta.balance ? Number(profile![meta.balance]) : null;
 
@@ -44,7 +54,7 @@ export default function Leaves() {
     setError(null);
     if (!reason.trim()) return setReasonError('Please enter a reason for your leave request.');
     setReasonError(null);
-    if (days <= 0) return setError('Pick a range that includes at least one weekday.');
+    if (days <= 0) return setError(zeroMsg ?? 'Pick a range that includes at least one working day.');
     if (available !== null && days > available) return setError(`You only have ${available} ${meta.label.toLowerCase()} day(s) available.`);
     setBusy(true);
     try {
@@ -87,10 +97,11 @@ export default function Leaves() {
               <Field label="From"><input className={inputCls} type="date" required value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} /></Field>
               <Field label="To"><input className={inputCls} type="date" required min={start} value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends excluded)</p>
+            <p className="text-sm text-slate-600 dark:text-slate-400">{days} working day(s) (weekends &amp; holidays excluded)</p>
+            {zeroMsg && <p role="alert" className="text-sm font-medium text-red-700 dark:text-red-400">{zeroMsg}</p>}
             <Field label="Reason *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
             <ErrorNote message={error} />
-            <Button type="submit" disabled={busy} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>
+            <Button type="submit" disabled={busy || days === 0} className="w-full">{busy ? 'Submitting…' : 'Submit request'}</Button>
           </form>
         </Card>
         <div className="space-y-6 lg:col-span-2">
