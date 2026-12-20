@@ -23,13 +23,14 @@ export default function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<Notif[]>([]);
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const ref = useRef<HTMLDivElement>(null);
   const uid = profile?.id;
 
   const load = useCallback(async () => {
     if (!uid) return;
     const { data, error } = await supabase.from('notifications').select('id, title, message, link, is_read, created_at')
-      .eq('user_id', uid).order('created_at', { ascending: false }).limit(15);
+      .eq('user_id', uid).order('created_at', { ascending: false }).limit(30);
     if (!error) setItems((data ?? []) as Notif[]);
     const c = await supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_read', false);
     if (!c.error && c.count !== null) setUnread(c.count);
@@ -47,7 +48,7 @@ export default function NotificationBell() {
       { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` },
       (payload) => {
         const n = payload.new as Notif;
-        setItems((l) => [n, ...l.filter((x) => x.id !== n.id)].slice(0, 15));
+        setItems((l) => [n, ...l.filter((x) => x.id !== n.id)].slice(0, 30));
         if (!n.is_read) setUnread((c) => c + 1);
         toast.notify(n.title, n.message, n.link ? () => nav(n.link!) : undefined);
         void showDeviceNotification(n.title, n.message ?? '');
@@ -61,6 +62,8 @@ export default function NotificationBell() {
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
+
+  const shown = filter === 'unread' ? items.filter((n) => !n.is_read) : items;
 
   async function click(n: Notif) {
     setOpen(false);
@@ -90,14 +93,22 @@ export default function NotificationBell() {
             <span className="text-sm font-bold">Notifications</span>
             <button onClick={() => void markAll()} disabled={unread === 0} className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-400">Mark all as read</button>
           </div>
+          <div role="tablist" aria-label="Filter notifications" className="flex gap-1 border-b border-slate-200 px-4 py-2 dark:border-slate-800">
+            {(['all', 'unread'] as const).map((f) => (
+              <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === f ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>
+                {f === 'all' ? 'All' : `Unread${unread > 0 ? ` (${unread})` : ''}`}
+              </button>
+            ))}
+          </div>
           <div className="border-b border-slate-200 px-4 py-2 dark:border-slate-800"><DeviceNotifToggle compact /></div>
           <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
-            {items.length === 0 && <li className="p-6 text-center text-sm text-slate-500"><div className="font-medium">You're all caught up.</div><div className="text-xs">Approvals and updates will show up here.</div></li>}
-            {items.map((n) => (
+            {shown.length === 0 && <li className="p-6 text-center text-sm text-slate-500"><div className="font-medium">{filter === 'unread' ? 'No unread notifications.' : "You're all caught up."}</div><div className="text-xs">Approvals and updates will show up here.</div></li>}
+            {shown.map((n) => (
               <li key={n.id}>
-                <button onClick={() => void click(n)} className={`block w-full px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 ${n.is_read ? '' : 'bg-indigo-50/60 dark:bg-indigo-950/30'}`}>
+                <button onClick={() => void click(n)} className={`block w-full px-4 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800 ${n.is_read ? '' : 'border-l-4 border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40'}`}>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-semibold">{n.title}</span>
+                    <span className={`text-sm ${n.is_read ? 'font-medium' : 'font-bold'}`}>{!n.is_read && <span aria-hidden className="mr-1.5 inline-block h-2 w-2 rounded-full bg-indigo-600" />}{n.title}</span>
                     <span className="shrink-0 text-xs text-slate-500">{ago(n.created_at)}</span>
                   </div>
                   {n.message && <p className="text-xs text-slate-600 dark:text-slate-400">{n.message}</p>}

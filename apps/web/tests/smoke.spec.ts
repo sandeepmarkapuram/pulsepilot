@@ -1,25 +1,25 @@
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Browser, type Page, type BrowserContext } from '@playwright/test';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
- * PulsePilot transactional smoke suite (Employee + Manager): login → apply → notify → approve → balance → calendar → CSV, with guaranteed Supabase cleanup.
+ * PulsePilot transactional smoke suite (Employee + Manager): each step is an INDEPENDENT test (a failure never skips later steps; missing prerequisites are seeded through the API), with guaranteed Supabase cleanup.
  * Required env: EMP_EMAIL EMP_PASSWORD MGR_EMAIL MGR_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
  * Optional env: BASE_URL (default https://pulsepilot-app.vercel.app)
  */
 const REQUIRED = ['EMP_EMAIL', 'EMP_PASSWORD', 'MGR_EMAIL', 'MGR_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
 const env = Object.fromEntries(REQUIRED.map((k) => [k, process.env[k] ?? ''])) as Record<(typeof REQUIRED)[number], string>;
 const TAG = '[SMOKE-TEST]';
-const STEPS = ['Auth & Session', 'Apply Leave', 'Manager Notification', 'Approve Leave', 'Employee Notification & Balance', 'Team Calendar', 'Monthly CSV Export'];
 
 type Row = Record<string, any>;
+const STATE_FILE = join(tmpdir(), 'pulsepilot-smoke-state.json');
+// Playwright restarts the worker after any failed test (re-running beforeAll/afterAll), so the pre-test snapshot lives in a file.
+interface State { original: Row; runId: string; startedAt: string }
 let db: SupabaseClient;
-let original: Row | null = null; // pre-test snapshot of the employee's team_members row
+let state: State;
 let managerId: string | null = null;
-let startedAt = '';
-let created = false; // whether any test data may exist (guards teardown)
-
-const results = new Map<string, { ok: boolean; note?: string }>();
 const issues: string[] = [];
 
 function watch(page: Page, who: string) {
@@ -59,153 +59,162 @@ const badgeCount = async (page: Page) => {
   return t ? (t === '99+' ? 100 : Number(t)) : 0;
 };
 
+
+const reasonText = () => `${TAG} e2e ${state.runId}`;
+const leaveDate = nextWeekday();
+const leaveKey = ymd(leaveDate);
+
+/** Employee-facing and manager-facing logged-in pages, created lazily once per worker; a login failure is reported by every step with the exact reason. */
+let sessions: Promise<{ ep: Page; mp: Page; ctxs: BrowserContext[] }> | null = null;
+function getSessions(browser: Browser) {
+  sessions ??= (async () => {
+    const ectx = await browser.newContext(); const mctx = await browser.newContext();
+    const ep = await ectx.newPage(); const mp = await mctx.newPage();
+    watch(ep, 'employee'); watch(mp, 'manager');
+    await login(ep, env.EMP_EMAIL, env.EMP_PASSWORD);
+    await login(mp, env.MGR_EMAIL, env.MGR_PASSWORD);
+    return { ep, mp, ctxs: [ectx, mctx] };
+  })();
+  return sessions;
+}
+
+async function pendingLeaves() {
+  const { data, error } = await db.from('leave_requests').select('id,status').eq('employee_id', state.original.id).like('reason', `%${TAG}%`);
+  if (error) throw new Error(`leave_requests query failed: ${error.message}`);
+  return data ?? [];
+}
+/** Prerequisite seeding: if the UI "Apply Leave" step failed, insert the leave through the API so later steps still run. */
+async function ensureLeave() {
+  const rows = await pendingLeaves();
+  if (rows.length) return rows[0];
+  const e = state.original;
+  const { data, error } = await db.from('leave_requests').insert({ employee_id: e.id, organization_id: e.organization_id, leave_type: 'Casual', start_date: leaveKey, end_date: leaveKey, days_count: 1, reason: reasonText() }).select('id,status').single();
+  if (error) throw new Error(`could not seed leave via API: ${error.message}`);
+  return data;
+}
+/** Prerequisite seeding: approve through the API (status + balance) if the UI approval did not happen. */
+async function ensureApproved() {
+  const l = await ensureLeave();
+  if (l.status === 'Approved') return;
+  await db.from('leave_requests').update({ status: 'Approved', decided_at: new Date().toISOString() }).eq('id', l.id);
+  const { data } = await db.from('team_members').select('casual_leave_balance').eq('id', state.original.id).single();
+  await db.from('team_members').update({ casual_leave_balance: Number(data?.casual_leave_balance) - 1 }).eq('id', state.original.id);
+}
+
 test.beforeAll(async () => {
   const missing = REQUIRED.filter((k) => !env[k]);
   if (missing.length) throw new Error(`Missing environment variables: ${missing.join(', ')}`);
   db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-
-  const { data: emp, error } = await db.from('team_members').select('*').ilike('email', env.EMP_EMAIL).maybeSingle();
-  if (error || !emp) throw new Error(`Employee row not found in team_members: ${error?.message ?? env.EMP_EMAIL}`);
-  original = emp; // keep the full row; casual_leave_balance is restored from it
-  console.log(`Snapshot: id=${emp.id} auth_user_id=${emp.auth_user_id ?? '(n/a)'} casual=${emp.casual_leave_balance}`);
-
+  if (existsSync(STATE_FILE)) state = JSON.parse(readFileSync(STATE_FILE, 'utf8')); // worker restarted after a failed step
+  else {
+    const { data: emp, error } = await db.from('team_members').select('*').ilike('email', env.EMP_EMAIL).maybeSingle();
+    if (error || !emp) throw new Error(`Employee row not found in team_members: ${error?.message ?? env.EMP_EMAIL}`);
+    state = { original: emp, runId: String(Date.now()), startedAt: new Date().toISOString() };
+    writeFileSync(STATE_FILE, JSON.stringify(state)); // written BEFORE any data is created so cleanup always has the snapshot
+  }
+  console.log(`Snapshot: id=${state.original.id} casual=${state.original.casual_leave_balance} reporting_manager_id=${state.original.reporting_manager_id ?? '(none)'}`);
   const { data: mgr } = await db.from('team_members').select('id').ilike('email', env.MGR_EMAIL).maybeSingle();
   managerId = mgr?.id ?? null;
-  startedAt = new Date().toISOString();
 });
 
 test.afterAll(async () => {
-  if (!db || !original || !created) { console.log('Nothing to clean up.'); return; }
+  if (sessions) { const s = await sessions.catch(() => null); await Promise.all((s?.ctxs ?? []).map((c) => c.close().catch(() => {}))); sessions = null; }
+  if (!db || !state) return;
+  const emp = state.original;
   const errs: string[] = [];
-  const run = async (label: string, p: PromiseLike<{ error: { message: string } | null }>) => { const { error } = await p; if (error) errs.push(`${label}: ${error.message}`); };
-  await run('delete leave_requests', db.from('leave_requests').delete().eq('employee_id', original.id).like('reason', `%${TAG}%`));
-  const users = [original.id, managerId].filter(Boolean) as string[];
-  await run('delete notifications', db.from('notifications').delete().in('user_id', users).gte('created_at', startedAt));
-  await run('restore team_members', db.from('team_members').update({
-    casual_leave_balance: original.casual_leave_balance,
-  }).eq('id', original.id));
-  if (errs.length) throw new Error(`Cleanup FAILED: ${errs.join('; ')}`);
+  const run = async (label: string, p: PromiseLike<{ error: { message: string } | null }>) => { try { const { error } = await p; if (error) errs.push(`${label}: ${error.message}`); } catch (e) { errs.push(`${label}: ${e}`); } };
+  await run('delete leave_requests', db.from('leave_requests').delete().eq('employee_id', emp.id).like('reason', `%${TAG}%`));
+  await run('delete employee notifications', db.from('notifications').delete().eq('user_id', emp.id).gte('created_at', state.startedAt));
+  // Managers (reporting manager or every manager under the fallback rule) received notifications that mention the employee.
+  await run('delete approver notifications', db.from('notifications').delete().neq('user_id', emp.id).gte('created_at', state.startedAt).ilike('message', `%${emp.full_name}%`));
+  await run('restore team_members', db.from('team_members').update({ casual_leave_balance: emp.casual_leave_balance }).eq('id', emp.id));
+  if (errs.length) throw new Error(`Cleanup FAILED (state file kept): ${errs.join('; ')}`);
+  try { unlinkSync(STATE_FILE); } catch { /* already gone */ }
   console.log('Cleanup complete');
 });
 
-test('PulsePilot smoke: login → apply leave → manager notified → approve → balance → calendar → CSV', async ({ browser }) => {
-  const emp = original!;
-  const empName: string = emp.full_name;
-  const reason = `${TAG} e2e ${Date.now()}`;
-  const leaveDate = nextWeekday();
-  const leaveKey = ymd(leaveDate);
-  created = true;
+test('1. Auth & Session', async ({ browser }) => {
+  const { ep, mp } = await getSessions(browser);
+  await expect(ep.getByRole('button', { name: 'Notifications' })).toBeVisible();
+  await expect(mp.getByRole('button', { name: 'Notifications' })).toBeVisible();
+  expect(issues, `login produced errors: ${issues.join(' | ')}`).toHaveLength(0);
+});
 
-  const ectx: BrowserContext = await browser.newContext();
-  const mctx: BrowserContext = await browser.newContext();
-  const ep = await ectx.newPage();
-  const mp = await mctx.newPage();
-  watch(ep, 'employee'); watch(mp, 'manager');
+test('2. Apply Leave', async ({ browser }) => {
+  const { ep } = await getSessions(browser);
+  await ep.goto('/leaves');
+  await ep.locator('select').selectOption('Casual');
+  await pickDay(ep, 'From Date', leaveDate);
+  await expect(field(ep, 'To Date').getByRole('button')).not.toHaveText('Select date');
+  await expect(ep.getByText('1 working day(s)')).toBeVisible();
+  await ep.locator('textarea').fill(reasonText());
+  await ep.getByRole('button', { name: 'Submit request' }).click();
+  await expect(ep.getByText('Leave applied successfully')).toBeVisible({ timeout: 10_000 });
+  await expect(ep.getByRole('row', { name: /Casual.*Pending/ }).first()).toBeVisible({ timeout: 20_000 });
+  await expect.poll(async () => (await pendingLeaves()).length, { timeout: 15_000 }).toBeGreaterThan(0);
+});
 
-  let failed = false;
-  const step = async (name: string, fn: () => Promise<string | void>) => {
-    if (failed) { results.set(name, { ok: false, note: 'skipped (earlier step failed)' }); return; }
-    try { results.set(name, { ok: true, note: (await fn()) || undefined }); }
-    catch (e) { failed = true; results.set(name, { ok: false, note: (e instanceof Error ? e.message : String(e)).split('\n')[0] }); }
-  };
+test('3. Manager Notification', async ({ browser }) => {
+  const { mp } = await getSessions(browser);
+  await ensureLeave();
+  const e = state.original;
+  // Routing rule: reporting manager only, else every manager-role user.
+  const expectedIds: string[] = e.reporting_manager_id ? [e.reporting_manager_id] : ((await db.from('team_members').select('id').eq('organization_id', e.organization_id).eq('is_active', true).in('role', ['manager', 'hr_manager', 'team_lead'])).data ?? []).map((m) => m.id);
+  test.info().annotations.push({ type: 'routing', description: e.reporting_manager_id ? 'reporting manager only' : `fallback to all managers (${expectedIds.length})` });
+  expect(managerId && expectedIds.includes(managerId), `test manager ${env.MGR_EMAIL} is not an expected recipient (expected ids: ${expectedIds.join(',') || 'none'})`).toBeTruthy();
+  const { data: rows } = await db.from('notifications').select('id,user_id').eq('user_id', managerId!).eq('title', 'New leave request').gte('created_at', state.startedAt);
+  expect(rows?.length ?? 0, 'DB: no "New leave request" notification row for the manager (trigger not firing / routing wrong)').toBeGreaterThan(0);
+  await mp.goto('/');
+  await expect.poll(() => badgeCount(mp), { timeout: 20_000, message: 'UI: unread badge on the manager bell did not show a count' }).toBeGreaterThanOrEqual(1);
+  await mp.getByRole('button', { name: 'Notifications' }).click();
+  await expect(mp.getByText('New leave request').first()).toBeVisible();
+  await expect(mp.getByText(new RegExp(`${e.full_name}.*requested 1d Casual leave`)).first()).toBeVisible();
+  await mp.getByRole('tab', { name: /Unread/ }).click();
+  await expect(mp.getByText('New leave request').first()).toBeVisible();
+  await mp.keyboard.press('Escape');
+});
 
-  let mgrBefore = 0;
-  let loginError = '';
-  try {
-    await login(ep, env.EMP_EMAIL, env.EMP_PASSWORD);
-    await login(mp, env.MGR_EMAIL, env.MGR_PASSWORD);
-    mgrBefore = await badgeCount(mp);
-  } catch (e) { loginError = `login failed: ${e instanceof Error ? e.message : e}`; }
+test('4. Approve Leave', async ({ browser }) => {
+  const { mp } = await getSessions(browser);
+  await ensureLeave();
+  await mp.goto('/leaves'); // direct navigation: independent of the notification click
+  const item = mp.getByRole('listitem').filter({ hasText: reasonText() });
+  await expect(item).toBeVisible({ timeout: 20_000 });
+  await item.getByRole('button', { name: 'Approve' }).click();
+  await expect(mp.getByText('Leave approved successfully')).toBeVisible({ timeout: 10_000 });
+  await expect(item).toHaveCount(0, { timeout: 20_000 });
+  expect((await pendingLeaves())[0]?.status).toBe('Approved');
+});
 
-  // 1. Auth & session: both logins succeeded (above) and produced no >= 400 responses or console errors
-  await step(STEPS[0], async () => {
-    if (loginError) throw new Error(loginError);
-    await expect(ep.getByRole('button', { name: 'Notifications' })).toBeVisible();
-    await expect(mp.getByRole('button', { name: 'Notifications' })).toBeVisible();
-    expect(issues, `login produced errors: ${issues.join(' | ')}`).toHaveLength(0);
-  });
+test('5. Employee Notification & Balance', async ({ browser }) => {
+  const { ep } = await getSessions(browser);
+  await ensureApproved();
+  const expected = Number(state.original.casual_leave_balance) - 1;
+  const { data } = await db.from('team_members').select('casual_leave_balance').eq('id', state.original.id).single();
+  expect.soft(Number(data?.casual_leave_balance), 'DB casual balance after approval').toBe(expected);
+  await ep.goto('/leaves');
+  await ep.getByRole('button', { name: 'Notifications' }).click();
+  await expect.soft(ep.getByText('Leave request approved').first(), 'employee bell shows approval').toBeVisible({ timeout: 20_000 });
+  await ep.keyboard.press('Escape');
+  await expect.soft(ep.locator('select option', { hasText: `Casual (${expected} left)` }), 'UI balance in leave type select').toHaveCount(1);
+});
 
-  // 2. Apply leave
-  await step(STEPS[1], async () => {
-    await ep.goto('/leaves');
-    await ep.locator('select').selectOption('Casual');
-    await pickDay(ep, 'From Date', leaveDate);
-    await expect(field(ep, 'To Date').getByRole('button')).not.toHaveText('Select date'); // To Date auto-set from From Date
-    await expect(ep.getByText('1 working day(s)')).toBeVisible();
-    await ep.locator('textarea').fill(reason);
-    await ep.getByRole('button', { name: 'Submit request' }).click();
-    await expect(ep.getByRole('row', { name: /Casual.*Pending/ }).first()).toBeVisible({ timeout: 20_000 });
-    await expect.poll(async () => (await db.from('leave_requests').select('id').eq('employee_id', emp.id).like('reason', `%${TAG}%`)).data?.length, { timeout: 15_000 }).toBeGreaterThan(0);
-  });
+test('6. Team Calendar', async ({ browser }) => {
+  const { ep } = await getSessions(browser);
+  await ensureApproved();
+  await ep.goto('/calendar');
+  await ep.getByRole('button', { name: new RegExp(`^${leaveDate.getDate()}$`) }).click();
+  await expect(ep.getByRole('listitem').filter({ hasText: state.original.full_name }).filter({ hasText: 'Casual' })).toBeVisible();
+});
 
-  // 3. Manager notification
-  await step(STEPS[2], async () => {
-    await mp.reload();
-    await expect.poll(() => badgeCount(mp), { timeout: 20_000 }).toBeGreaterThan(mgrBefore);
-    const after = await badgeCount(mp);
-    expect(after, 'manager numeric badge must show a count >= 1').toBeGreaterThanOrEqual(1);
-    await expect(mp.getByRole('button', { name: 'Notifications' }).locator('span')).toBeVisible();
-    await mp.getByRole('button', { name: 'Notifications' }).click();
-    await expect(mp.getByText('New leave request').first()).toBeVisible();
-    await expect(mp.getByText(new RegExp(`${empName}.*requested 1d Casual leave`)).first()).toBeVisible();
-    await mp.keyboard.press('Escape');
-    return `badge ${mgrBefore} → ${after}`;
-  });
-
-  // 4. Approve leave
-  await step(STEPS[3], async () => {
-    await mp.goto('/leaves');
-    const item = mp.getByRole('listitem').filter({ hasText: reason });
-    await expect(item).toBeVisible({ timeout: 20_000 });
-    await item.getByRole('button', { name: 'Approve' }).click();
-    await expect(item).toHaveCount(0, { timeout: 20_000 });
-    const { data } = await db.from('leave_requests').select('status').eq('employee_id', emp.id).like('reason', `%${TAG}%`);
-    expect(data?.[0]?.status).toBe('Approved');
-  });
-
-  // 5. Employee notification & balance
-  await step(STEPS[4], async () => {
-    await ep.goto('/leaves');
-    await ep.getByRole('button', { name: 'Notifications' }).click();
-    await expect(ep.getByText('Leave request approved').first()).toBeVisible({ timeout: 20_000 });
-    await ep.keyboard.press('Escape');
-    const expected = Number(emp.casual_leave_balance) - 1;
-    const { data } = await db.from('team_members').select('casual_leave_balance').eq('id', emp.id).single();
-    expect(Number(data?.casual_leave_balance)).toBe(expected);
-    await expect(ep.locator('select option', { hasText: `Casual (${expected} left)` })).toHaveCount(1);
-    return `casual balance ${emp.casual_leave_balance} → ${expected}`;
-  });
-
-  // 6. Team calendar
-  await step(STEPS[5], async () => {
-    await ep.goto('/calendar');
-    await ep.getByRole('button', { name: new RegExp(`^${leaveDate.getDate()}$`) }).click();
-    await expect(ep.getByRole('listitem').filter({ hasText: empName }).filter({ hasText: 'Casual' })).toBeVisible();
-  });
-
-  // 7. Monthly CSV export (manager)
-  await step(STEPS[6], async () => {
-    await mp.goto('/attendance');
-    const [dl] = await Promise.all([mp.waitForEvent('download'), mp.getByRole('button', { name: 'Export Monthly CSV' }).click()]);
-    expect(dl.suggestedFilename()).toMatch(/\.csv$/);
-    const csv = readFileSync(await dl.path(), 'utf8');
-    const line = csv.split(/\r?\n/).find((l) => l.includes(empName) && l.includes('Leave: Casual') && l.includes(leaveKey));
-    expect(line, `CSV has no approved Casual leave row for ${empName} on ${leaveKey}`).toBeTruthy();
-    expect(line).toContain('Approved');
-    return dl.suggestedFilename();
-  });
-
-  await ectx.close(); await mctx.close();
-
-  // Summary report
-  const lines = ['', '=========== PulsePilot smoke summary ==========='];
-  STEPS.forEach((s, i) => { const r = results.get(s)!; lines.push(`${r.ok ? 'PASS' : 'FAIL'}  ${i + 1}. ${s}${r.note ? ` — ${r.note}` : ''}`); });
-  const uniq = [...new Set(issues)];
-  lines.push(uniq.length ? `\nFlagged console/network issues (${uniq.length}):` : '\nNo console errors or failed network requests (status >= 400).');
-  uniq.forEach((s) => lines.push(`  ! ${s}`));
-  lines.push('=================================================');
-  console.log(lines.join('\n'));
-
-  const bad = STEPS.filter((s) => !results.get(s)?.ok);
-  expect(bad, `Failed steps: ${bad.join(', ')}`).toEqual([]);
+test('7. Monthly CSV Export', async ({ browser }) => {
+  const { mp } = await getSessions(browser);
+  await ensureApproved();
+  await mp.goto('/attendance');
+  const [dl] = await Promise.all([mp.waitForEvent('download'), mp.getByRole('button', { name: 'Export Monthly CSV' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/\.csv$/);
+  const csv = readFileSync(await dl.path(), 'utf8');
+  const line = csv.split(/\r?\n/).find((l) => l.includes(state.original.full_name) && l.includes('Leave: Casual') && l.includes(leaveKey));
+  expect(line, `CSV has no approved Casual leave row for ${state.original.full_name} on ${leaveKey}`).toBeTruthy();
+  expect(line).toContain('Approved');
 });

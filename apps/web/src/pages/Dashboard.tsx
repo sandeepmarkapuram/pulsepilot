@@ -65,7 +65,9 @@ export default function Dashboard() {
     setNewsErr(null);
     const r = await supabase.from('flash_news').insert({ title: title.trim(), body: body.trim() || null, organization_id: profile!.organization_id, created_by: profile!.id });
     if (r.error) { setNewsErr(r.error.message); toast.error(`Couldn't post announcement: ${r.error.message}`); return; }
-    setTitle(''); setBody(''); await news.reload();
+    setTitle(''); setBody('');
+    toast.success('Announcement posted successfully');
+    await news.reload();
   }
   const [drafting, setDrafting] = useState(false);
   async function draft() {

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls } from '../components/ui';
 import { supabase } from '../lib/supabase';
@@ -17,6 +18,7 @@ export const KINDS: Record<AppreciationKind, { label: string; emoji: string }> =
 
 export default function Appreciations() {
   const { profile } = useAuth();
+  const toast = useToast();
   const { members, name } = useMembers();
   const q = useAsync(async () => unwrap(await supabase.from('appreciations').select('*').order('created_at', { ascending: false }).limit(100), [] as Appreciation[]), [] as Appreciation[]);
   const [to, setTo] = useState('');
@@ -37,7 +39,8 @@ export default function Appreciations() {
     setBusy(true); setError(null);
     const r = await supabase.from('appreciations').insert({ from_user: profile!.id, organization_id: profile!.organization_id, to_user: to, kind, message: message.trim() });
     setBusy(false);
-    if (r.error) return setError(r.error.message);
+    if (r.error) { setError(r.error.message); toast.error(`Couldn't send high-five: ${r.error.message}`); return; }
+    toast.success(`High-five sent to ${name(to)}!`);
     setMessage(''); setTo('');
     await q.reload();
   }

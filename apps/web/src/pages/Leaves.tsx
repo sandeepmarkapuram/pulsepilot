@@ -67,6 +67,7 @@ export default function Leaves() {
       unwrap(await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: type, start_date: start, end_date: end, days_count: days, reason: reason.trim() }).select().single(), null);
       // Approver notifications are created by the notify_leave_request DB trigger.
       setReason(''); setStart(''); setEnd('');
+      toast.success('Leave applied successfully');
       await q.reload();
     } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit leave request: ${m}`); }
     finally { setBusy(false); }
@@ -76,6 +77,7 @@ export default function Leaves() {
     setError(null);
     const { error: err } = await supabase.rpc('decide_leave', { p_id: id, p_approve: approve });
     if (err) { setError(err.message); toast.error(`Couldn't update the request: ${err.message}`); }
+    else toast.success(`Leave ${approve ? 'approved' : 'rejected'} successfully`);
     await q.reload();
     await refreshProfile();
   }

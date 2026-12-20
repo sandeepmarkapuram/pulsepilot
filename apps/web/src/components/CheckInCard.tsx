@@ -7,6 +7,8 @@ import type { Attendance } from '../lib/types';
 import { Badge, Button, Card, ErrorNote, statusTone } from './ui';
 import { useToast } from './Toast';
 
+const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
 /** Check In / Check Out with live elapsed time. `onChange` lets the host refresh related data. */
 export default function CheckInCard({ onChange }: { onChange?: () => void }) {
   const { profile } = useAuth();
@@ -32,13 +34,17 @@ export default function CheckInCard({ onChange }: { onChange?: () => void }) {
   async function act() {
     setBusy(true); setError(null);
     try {
+      let msg: string;
       if (!row) {
         unwrap(await supabase.from('attendance_logs').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, work_date: today, check_in_at: new Date().toISOString(), status: 'Present' }).select().single(), null);
+        msg = `Checked in successfully at ${clock(new Date())}`;
       } else {
         const out = new Date();
         const hours = Math.round(((out.getTime() - new Date(row.check_in_at).getTime()) / 3_600_000) * 100) / 100;
         unwrap(await supabase.from('attendance_logs').update({ check_out_at: out.toISOString(), total_hours: hours, status: hours < 4 ? 'Half Day' : 'Present' }).eq('id', row.id).select().single(), null);
+        msg = `Checked out successfully at ${clock(out)}`;
       }
+      toast.success(msg);
       await q.reload();
       onChange?.();
     } catch (e) { const m = e instanceof Error ? e.message : 'Failed'; setError(m); toast.error(m); }

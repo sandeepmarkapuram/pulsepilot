@@ -41,6 +41,7 @@ export default function CompOff() {
     try {
       unwrap(await supabase.from('comp_off_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, worked_date: date, reason: reason.trim() }).select().single(), null);
       setDate(''); setReason('');
+      toast.success('Comp-off applied successfully');
       await q.reload();
     } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit comp-off request: ${m}`); }
     finally { setBusy(false); }
@@ -49,6 +50,7 @@ export default function CompOff() {
     setError(null);
     const { error: err } = await supabase.rpc('decide_comp_off', { p_id: id, p_approve: approve });
     if (err) { setError(err.message); toast.error(`Couldn't update the request: ${err.message}`); }
+    else toast.success(`Comp-off ${approve ? 'approved' : 'rejected'} successfully`);
     await q.reload();
     await refreshProfile();
   }
