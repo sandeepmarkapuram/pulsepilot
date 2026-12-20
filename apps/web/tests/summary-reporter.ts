@@ -7,7 +7,7 @@ export default class SummaryReporter implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     const key = test.title;
     if (!this.order.includes(key)) this.order.push(key);
-    const err = result.errors.map((e) => (e.message ?? '').replace(/\u001b\[[0-9;]*m/g, '').split('\n').filter(Boolean).slice(0, 2).join(' | ')).join(' || ');
+    const err = result.errors.map((e) => (e.message ?? '').replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '').split('\n').filter(Boolean).slice(0, 2).join(' | ')).join(' || ');
     this.rows.set(key, { status: result.status === 'passed' ? 'PASS' : result.status === 'skipped' ? 'SKIP' : 'FAIL', note: err });
   }
   onEnd() {

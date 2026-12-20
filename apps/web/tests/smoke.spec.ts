@@ -92,13 +92,12 @@ async function ensureLeave() {
   if (error) throw new Error(`could not seed leave via API: ${error.message}`);
   return data;
 }
-/** Prerequisite seeding: approve through the API (status + balance) if the UI approval did not happen. */
+/** Prerequisite seeding: mark the leave Approved through the API (status only; the balance is NOT touched so step 5 still reports the app's real behaviour). */
 async function ensureApproved() {
   const l = await ensureLeave();
   if (l.status === 'Approved') return;
-  await db.from('leave_requests').update({ status: 'Approved', decided_at: new Date().toISOString() }).eq('id', l.id);
-  const { data } = await db.from('team_members').select('casual_leave_balance').eq('id', state.original.id).single();
-  await db.from('team_members').update({ casual_leave_balance: Number(data?.casual_leave_balance) - 1 }).eq('id', state.original.id);
+  const { error } = await db.from('leave_requests').update({ status: 'Approved', reviewed_at: new Date().toISOString() }).eq('id', l.id);
+  if (error) throw new Error(`could not seed approval via API: ${error.message}`);
 }
 
 test.beforeAll(async () => {
