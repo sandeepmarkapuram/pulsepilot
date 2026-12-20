@@ -214,6 +214,6 @@ test('7. Monthly CSV Export', async ({ browser }) => {
   expect(dl.suggestedFilename()).toMatch(/\.csv$/);
   const csv = readFileSync(await dl.path(), 'utf8');
   const line = csv.split(/\r?\n/).find((l) => l.includes(state.original.full_name) && l.includes('Leave: Casual') && l.includes(leaveKey));
-  expect(line, `CSV has no approved Casual leave row for ${state.original.full_name} on ${leaveKey}`).toBeTruthy();
+  expect(line, `CSV has no approved Casual leave row for ${state.original.full_name} on ${leaveKey}. Leave rows present: ${JSON.stringify(csv.split(/\r?\n/).filter((l) => l.includes('Leave:')).slice(0, 5))}; ${csv.split(/\r?\n/).length} lines`).toBeTruthy();
   expect(line).toContain('Approved');
 });
