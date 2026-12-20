@@ -210,7 +210,9 @@ test('7. Monthly CSV Export', async ({ browser }) => {
   const { mp } = await getSessions(browser);
   await ensureApproved();
   await mp.goto('/attendance');
-  const [dl] = await Promise.all([mp.waitForEvent('download'), mp.getByRole('button', { name: 'Export Monthly CSV' }).click()]);
+  const exportBtn = mp.getByRole('button', { name: 'Export Monthly CSV' });
+  await expect(exportBtn).toBeEnabled({ timeout: 15_000 }); // enabled once the member directory has loaded
+  const [dl] = await Promise.all([mp.waitForEvent('download'), exportBtn.click()]);
   expect(dl.suggestedFilename()).toMatch(/\.csv$/);
   const csv = readFileSync(await dl.path(), 'utf8');
   const line = csv.split(/\r?\n/).find((l) => l.includes(state.original.full_name) && l.includes('Leave: Casual') && l.includes(leaveKey));

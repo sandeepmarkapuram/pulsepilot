@@ -11,7 +11,7 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocal
 
 /** Manager/Admin-only monthly export of attendance, leave and comp-off records. */
 export default function ExportCsv() {
-  const { byId } = useMembers();
+  const { byId, loading: membersLoading } = useMembers();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
@@ -45,7 +45,7 @@ export default function ExportCsv() {
       <div className="flex flex-wrap items-center gap-2">
         <select className={`${inputCls} !w-auto`} value={month} onChange={(e) => setMonth(Number(e.target.value))}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select>
         <input className={`${inputCls} !w-24`} type="number" min={2000} max={2100} value={year} onChange={(e) => setYear(Number(e.target.value) || now.getFullYear())} />
-        <Button onClick={() => void run()} disabled={busy}>{busy ? 'Exporting…' : 'Export Monthly CSV'}</Button>
+        <Button onClick={() => void run()} disabled={busy || membersLoading}>{busy ? 'Exporting…' : 'Export Monthly CSV'}</Button>
       </div>
       <div className="mt-2"><ErrorNote message={error} /></div>
     </Card>
