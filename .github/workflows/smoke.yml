@@ -25,7 +25,10 @@ jobs:
         run: npm --prefix apps/web ci
 
       - name: Install Chromium
-        run: npx --prefix apps/web playwright install --with-deps chromium
+        run: |
+          # The runner image's packages.microsoft.com apt source returns 403 and aborts apt-get update.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources /etc/apt/sources.list.d/*microsoft*
+          npx --prefix apps/web playwright install --with-deps chromium
 
       - name: Run smoke suite
         working-directory: apps/web
