@@ -130,7 +130,7 @@ const alertTexts = async (page: Page) => JSON.stringify((await page.locator('[ro
 const SMOKE_PW = () => `Smk!${state.runId}aA1`;
 const INBOX_DOMAIN = () => process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'smoke.invalid'; // only for non-invite temp users; invite emails use a MailSlurp inbox
 const smokeEmail = (label: string, domain = INBOX_DOMAIN()) => `smoke-test+${label}-${state.runId}@${domain}`;
-const SKIP_INBOX_NOTE = 'Skipped real inbox check (MAILSLURP_API_KEY not set) — verified via Supabase Admin API';
+const SKIP_INBOX_NOTE = 'Skipped real inbox check (RUN_EMAIL_SMOKE!=true or MAILSLURP_API_KEY not set) — verified via Supabase Admin API';
 
 type Actor = { page: Page; row: Row; other: Row };
 async function actor(browser: Browser, who: 'Employee' | 'Manager'): Promise<Actor> {
@@ -200,8 +200,9 @@ const MS_API = 'https://api.mailslurp.com';
 const msHeaders = () => ({ 'x-api-key': process.env.MAILSLURP_API_KEY ?? '' });
 const mailslurpInboxes: string[] = [];
 
-/** Creates a temporary MailSlurp inbox, or returns null (with a skip note) when MAILSLURP_API_KEY is unset. */
+/** Creates a temporary MailSlurp inbox only when RUN_EMAIL_SMOKE=true and MAILSLURP_API_KEY is set; otherwise returns null (with a skip note). */
 async function createMailslurpInbox(): Promise<{ id: string; emailAddress: string } | null> {
+  if (process.env.RUN_EMAIL_SMOKE !== 'true') { note('MailSlurp skipped: RUN_EMAIL_SMOKE != true — verifying via Supabase Admin API / tempPassword login'); return null; }
   if (!process.env.MAILSLURP_API_KEY) { note('MailSlurp skipped: MAILSLURP_API_KEY not set — falling back to Supabase Admin API check'); return null; }
   const r = await fetch(`${MS_API}/inboxes`, { method: 'POST', headers: msHeaders() });
   if (!r.ok) throw new Error(`MailSlurp create inbox failed: HTTP ${r.status}`);
