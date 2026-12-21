@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, ErrorNote, Field, PageHeader, Spinner, inputCls, td, th } from '../components/ui';
-import { workerJson } from '../lib/supabase';
+import { invokeFn } from '../lib/supabase';
 import { supabase } from '../lib/supabase';
 import { useMembers } from '../lib/useMembers';
 import { INVITE_ROLE, TIER_LABEL, tierOf } from '../lib/roles';
@@ -24,8 +24,8 @@ export default function Employees() {
     e.preventDefault();
     setBusy(true); setError(null); setResult(null);
     try {
-      // Shared RecruPilot endpoint: creates the auth user + team_members row, emails the temp password.
-      const r = await workerJson<InviteResult>('/api/team/invite', 'POST', {
+      // Edge Function: creates the auth user + team_members row, returns a temp password.
+      const r = await invokeFn<InviteResult>('invite-member', {
         fullName: f.fullName.trim(), email: f.email.trim(), designation: f.designation.trim(), role: INVITE_ROLE[f.tier],
       });
       // The worker doesn't know the HR fields; admins may update them under RLS.

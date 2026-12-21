@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase, workerJson } from '../lib/supabase';
+import { supabase, invokeFn } from '../lib/supabase';
 import { tierOf } from '../lib/roles';
 import type { Profile, Tier } from '../lib/types';
 
@@ -91,13 +91,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setRecoveredPassword: async (password) => {
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw new Error(error.message);
-        if (session) await workerJson('/api/auth/complete-password-reset', 'POST', { newPassword: password }).catch(() => undefined);
+        if (session) await invokeFn('complete-password-reset', { newPassword: password }).catch(() => undefined);
         setRecovering(false);
         if (session) await loadProfile(session.user.id);
       },
       completeForcedReset: async (password) => {
         // Shared RecruPilot endpoint: updates the auth password and clears must_reset_password.
-        await workerJson('/api/auth/complete-password-reset', 'POST', { newPassword: password });
+        await invokeFn('complete-password-reset', { newPassword: password });
         if (session) await loadProfile(session.user.id);
       },
       signOut: async () => { await supabase.auth.signOut(); },
