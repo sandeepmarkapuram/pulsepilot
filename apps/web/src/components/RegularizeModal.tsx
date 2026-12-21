@@ -39,7 +39,7 @@ export default function RegularizeModal({ log, onClose, onSaved }: { log?: Atten
     if (outT < inT) return setError('Check-out must be after check-in.');
     setBusy(true);
     try {
-      let logId = log?.id ?? null;
+      const logId = log?.id ?? null;
       if (!log) {
         if (date > yesterday) throw new Error('Pick a past date.');
         const ex = await supabase.from('attendance_logs').select('id').eq('employee_id', profile!.id).eq('work_date', date).maybeSingle();
