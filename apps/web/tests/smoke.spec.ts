@@ -117,7 +117,17 @@ function checker() {
   };
 }
 const note = (description: string) => { test.info().annotations.push({ type: 'note', description }); console.log(`[note] ${description}`); };
-const successToast = (page: Page, re: RegExp) => page.getByRole('status').filter({ hasText: re }).first();
+/** Waits for a success toast; on failure reports every toast/alert that WAS on screen (e.g. the app's own error toast) as the exact reason. */
+async function expectToast(page: Page, re: RegExp, label: string, timeout = 10_000) {
+  const seen = new Set<string>(); const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const texts = await page.locator('[role=status],[role=alert]').allTextContents().catch(() => [] as string[]);
+    for (const t of texts.map((x) => x.trim()).filter(Boolean)) { if (re.test(t)) return; seen.add(t); }
+    await page.waitForTimeout(150);
+  }
+  throw new Error(`no ${label} toast; on screen: ${JSON.stringify([...seen]).slice(0, 300)}`);
+}
+const alertTexts = async (page: Page) => JSON.stringify((await page.locator('[role=alert]').allTextContents().catch(() => [] as string[])).map((x) => x.trim()).filter(Boolean)).slice(0, 300);
 const SMOKE_PW = () => `Smk!${state.runId}aA1`;
 const INBOX_DOMAIN = () => (process.env.MAILOSAUR_SERVER_ID ? `${process.env.MAILOSAUR_SERVER_ID}.mailosaur.net` : process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'example.com');
 const smokeEmail = (label: string, domain = INBOX_DOMAIN()) => `smoke-test+${label}-${state.runId}@${domain}`;
@@ -421,7 +431,7 @@ test('6. Team Calendar', async ({ browser }) => {
   const { ep } = await getSessions(browser);
   await ensureApproved();
   await ep.goto('/calendar');
-  await ep.getByRole('button', { name: new RegExp(`^${leaveDate.getDate()}$`) }).click();
+  await ep.getByRole('button', { name: new RegExp(`^${leaveDate.getDate()}(\\s|$)`) }).click();
   await expect(ep.getByRole('listitem').filter({ hasText: state.original.full_name }).filter({ hasText: 'Casual' })).toBeVisible();
 });
 
@@ -449,12 +459,12 @@ test('8. Admin: Post Announcement', async ({ browser }) => {
     await ap.getByPlaceholder('Headline').fill(title);
     await ap.getByPlaceholder('Details (optional)').fill('Automated smoke announcement - safe to ignore.');
     await ap.getByRole('button', { name: 'Post', exact: true }).click();
-    await expect(successToast(ap, /Announcement posted successfully/), 'no "Announcement posted successfully" toast').toBeVisible({ timeout: 10_000 });
+    await expectToast(ap, /Announcement posted successfully/, 'Announcement posted successfully');
   });
   // Fallback: if the UI post failed, insert through the API (DB trigger still notifies) so the recipient checks can run.
   const found = async () => ((await db.from('flash_news').select('id').eq('title', title)).data ?? []).length;
   await c.step('announcement row exists in flash_news', async () => { await expect.poll(found, { timeout: 15_000 }).toBeGreaterThan(0); });
-  if (!(await found())) { const e = state.original; await db.from('flash_news').insert({ title, body: 'seeded via API', organization_id: e.organization_id }); }
+  if (!(await found())) { const ins = await db.from('flash_news').insert({ title, body: 'seeded via API', organization_id: state.original.organization_id }); if (ins.error) await c.step('fallback seed of announcement via API', async () => { throw new Error(ins.error!.message); }); }
   const mgr = state.manager;
   await c.step('DB: "New announcement" notification created for the manager', async () => {
     expect(mgr, 'manager row missing').toBeTruthy();
@@ -572,7 +582,7 @@ for (const who of ['Employee', 'Manager'] as const) {
         await expect(field(page, 'To Date').getByRole('button')).not.toHaveText('Select date');
         await page.locator('textarea').first().fill(reason);
         await page.getByRole('button', { name: 'Submit request' }).click();
-        await expect(successToast(page, /Leave applied successfully/), 'no "Leave applied successfully" toast').toBeVisible({ timeout: 10_000 });
+        await expectToast(page, /Leave applied successfully/, 'Leave applied successfully');
       });
       await c.step('leave row stored', async () => { await expect.poll(async () => ((await db.from('leave_requests').select('id').eq('employee_id', row.id).like('reason', `%${reason}%`)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
       c.done();
@@ -588,7 +598,7 @@ for (const who of ['Employee', 'Manager'] as const) {
       await (await openDay(page, 'Date worked (weekend or holiday)', d, 'prev')).click();
       await page.locator('textarea').first().fill(compReason(who));
       await page.getByRole('button', { name: 'Submit request' }).click();
-      await expect(successToast(page, /Comp-off applied successfully/), 'no "Comp-off applied successfully" toast').toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /Comp-off applied successfully/, 'Comp-off applied successfully');
     });
     await c.step('comp-off row stored', async () => { await expect.poll(async () => ((await db.from('comp_off_requests').select('id').eq('employee_id', row.id).like('reason', `%${compReason(who)}%`)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
     c.done();
@@ -602,7 +612,7 @@ for (const who of ['Employee', 'Manager'] as const) {
       await page.getByLabel('Who?').selectOption(other.id, { timeout: 20_000 });
       await page.getByLabel('Message').fill(apprReason(who));
       await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(successToast(page, /High-five sent to/), 'no "High-five sent to …" toast').toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /High-five sent to/, 'High-five sent to …');
     });
     await c.step('appreciation row stored', async () => { await expect.poll(async () => ((await db.from('appreciations').select('id').eq('sender_id', row.id).like('message', `%${apprReason(who)}%`)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
     c.done();
@@ -616,7 +626,7 @@ for (const who of ['Employee', 'Manager'] as const) {
     await c.step('UI check-in + success toast with timestamp', async () => {
       await page.goto('/attendance');
       await page.getByRole('button', { name: 'Check In' }).click();
-      await expect(successToast(page, new RegExp(`Checked in successfully at ${TIME_RE}`, 'i')), 'no "Checked in successfully at <time>" toast').toBeVisible({ timeout: 10_000 });
+      await expectToast(page, new RegExp(`Checked in successfully at ${TIME_RE}`, 'i'), 'Checked in successfully at <time>');
     });
     await c.step('check-in row stored', async () => { await expect.poll(async () => ((await db.from('attendance_logs').select('check_in_at').eq('employee_id', row.id).eq('work_date', today)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
     c.done();
@@ -633,7 +643,7 @@ for (const who of ['Employee', 'Manager'] as const) {
     await c.step('UI check-out + success toast with timestamp', async () => {
       await page.goto('/attendance');
       await page.getByRole('button', { name: 'Check Out' }).click();
-      await expect(successToast(page, new RegExp(`Checked out successfully at ${TIME_RE}`, 'i')), 'no "Checked out successfully at <time>" toast').toBeVisible({ timeout: 10_000 });
+      await expectToast(page, new RegExp(`Checked out successfully at ${TIME_RE}`, 'i'), 'Checked out successfully at <time>');
     });
     await c.step('check-out stored', async () => { await expect.poll(async () => ((await db.from('attendance_logs').select('check_out_at').eq('employee_id', row.id).eq('work_date', today).not('check_out_at', 'is', null)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
     c.done();
@@ -652,7 +662,7 @@ for (const who of ['Employee', 'Manager'] as const) {
       await page.getByLabel('Check-Out Time').fill('18:00');
       await page.getByLabel('Reason').fill(reason);
       await page.getByRole('button', { name: 'Submit request' }).click();
-      await expect(successToast(page, /regulari[sz]ation|request/i), 'no in-app success toast after submitting the regularization request (the app closes the dialog silently)').toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /submitted|successfully|request (sent|created)/i, 'in-app success toast after submitting the regularization request (the app closes the dialog silently)');
     });
     await c.step('regularization row stored', async () => { await expect.poll(async () => ((await db.from('attendance_regularization_requests').select('id').eq('employee_id', row.id).like('reason', `%${reason}%`)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
     c.done();
@@ -670,7 +680,7 @@ for (const who of ['Employee', 'Manager'] as const) {
         await expect(loc).toBeVisible({ timeout: 15_000 });
         await loc.fill(next);
         await page.getByRole('button', { name: 'Save changes' }).click();
-        await expect(successToast(page, /Profile updated/), 'no "Profile updated." toast').toBeVisible({ timeout: 10_000 });
+        await expectToast(page, /Profile updated/, 'Profile updated.');
       });
       await c.step('profile change stored', async () => { await expect.poll(async () => (await db.from('team_members').select('location').eq('id', row.id).single()).data?.location, { timeout: 15_000 }).toBe(next); });
     } finally {
@@ -695,7 +705,7 @@ test(`${n++}. Manager Bell → Approve Employee Leave`, async ({ browser }) => {
     const item = mp.getByRole('listitem').filter({ hasText: reason });
     await expect(item).toBeVisible({ timeout: 20_000 });
     await item.getByRole('button', { name: 'Approve' }).click();
-    await expect(successToast(mp, /Leave approved successfully/), 'no "Leave approved successfully" toast').toBeVisible({ timeout: 10_000 });
+    await expectToast(mp, /Leave approved successfully/, 'Leave approved successfully');
     await expect.poll(async () => (await db.from('leave_requests').select('status').eq('employee_id', e.id).eq('reason', reason).single()).data?.status, { timeout: 15_000 }).toBe('Approved');
   });
   c.done();
@@ -710,7 +720,7 @@ test(`${n++}. Manager Bell → Approve Employee Comp-Off`, async ({ browser }) =
     const item = mp.getByRole('listitem').filter({ hasText: compReason('Employee') });
     await expect(item).toBeVisible({ timeout: 20_000 });
     await item.getByRole('button', { name: 'Approve' }).click();
-    await expect(successToast(mp, /Comp-off approved successfully/), 'no "Comp-off approved successfully" toast').toBeVisible({ timeout: 10_000 });
+    await expectToast(mp, /Comp-off approved successfully/, 'Comp-off approved successfully');
     await expect.poll(async () => (await db.from('comp_off_requests').select('status').eq('employee_id', e.id).like('reason', `%${compReason('Employee')}%`).single()).data?.status, { timeout: 15_000 }).toBe('Approved');
   });
   c.done();
@@ -726,7 +736,7 @@ test(`${n}. Manager Bell → Approve Employee Regularization`, async ({ browser 
     const item = mp.getByRole('listitem').filter({ hasText: regReason('Employee') });
     await expect(item).toBeVisible({ timeout: 20_000 });
     await item.getByRole('button', { name: 'Approve' }).click();
-    await expect(item).toHaveCount(0, { timeout: 20_000 });
+    await expect(item, `request still pending after Approve; alerts on screen: ${await alertTexts(mp)}`).toHaveCount(0, { timeout: 20_000 });
     await expect.poll(async () => (await db.from('attendance_regularization_requests').select('status').eq('employee_id', e.id).like('reason', `%${regReason('Employee')}%`).single()).data?.status, { timeout: 15_000 }).toBe('Approved');
   });
   c.done();
