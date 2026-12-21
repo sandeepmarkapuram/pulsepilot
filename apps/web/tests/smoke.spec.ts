@@ -565,7 +565,11 @@ for (const who of ['Employee', 'Manager'] as const) {
 // ───────────────────────── Manager: Bell → Redirect → Approve ─────────────────────────
 test(`${n++}. Manager Bell → Approve Employee Leave`, async ({ browser }) => {
   const { mp } = await getSessions(browser);
-  const e = state.original; const reason = bellLeaveReason(); const d = ymd(weekdayAfter(leaveDate, 1));
+  const e = state.original; const reason = bellLeaveReason();
+  // Pick a weekday the employee has no pending/approved leave on (the DB now rejects overlapping leave).
+  const booked = (await db.from('leave_requests').select('start_date,end_date').eq('employee_id', e.id).in('status', ['Pending', 'Approved'])).data ?? [];
+  let off = 1; let d = ymd(weekdayAfter(leaveDate, off));
+  while (booked.some((r: { start_date: string; end_date: string }) => r.start_date <= d && r.end_date >= d) && off < 60) { off++; d = ymd(weekdayAfter(leaveDate, off)); }
   const c = checker();
   // Prerequisite via API (the trigger creates the manager notification), independent of the UI "Apply Leave" step.
   const existing = (await db.from('leave_requests').select('id,status').eq('employee_id', e.id).eq('reason', reason)).data ?? [];
