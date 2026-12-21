@@ -3,6 +3,11 @@ name: Smoke tests
 on:
   deployment_status:
   workflow_dispatch:
+    inputs:
+      grep:
+        description: Only run tests whose title matches this regex (optional)
+        required: false
+        default: ''
 
 jobs:
   smoke:
@@ -32,8 +37,14 @@ jobs:
 
       - name: Run smoke suite
         working-directory: apps/web
-        run: npx playwright test tests/smoke.spec.ts
+        run: |
+          if [ -n "$SMOKE_GREP" ]; then
+            npx playwright test tests/smoke.spec.ts --grep "$SMOKE_GREP"
+          else
+            npx playwright test tests/smoke.spec.ts
+          fi
         env:
+          SMOKE_GREP: ${{ inputs.grep }}
           BASE_URL: https://pulsepilot-app.vercel.app
           EMP_EMAIL: ${{ secrets.EMP_EMAIL }}
           EMP_PASSWORD: ${{ secrets.EMP_PASSWORD }}
