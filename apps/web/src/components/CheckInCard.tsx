@@ -4,7 +4,8 @@ import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { fmtElapsed, fmtTime, ymd } from '../lib/dates';
 import type { Attendance } from '../lib/types';
-import { Badge, Button, Card, ErrorNote, statusTone } from './ui';
+import { Badge, Button, Card, ErrorNote } from './ui';
+import { statusTone } from '../lib/uiStyles';
 import { useToast } from './Toast';
 
 const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -19,7 +20,7 @@ export default function CheckInCard({ onChange }: { onChange?: () => void }) {
     if (r.error) throw new Error(r.error.message);
     return r.data as Attendance | null;
   }, null as Attendance | null);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const row = q.data;

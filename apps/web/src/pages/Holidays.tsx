@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
-import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
+import { inputCls } from '../lib/uiStyles';
 import { isAdminRole } from '../lib/roles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';

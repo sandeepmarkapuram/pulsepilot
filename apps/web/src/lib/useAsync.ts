@@ -8,9 +8,8 @@ export function useAsync<T>(fn: () => Promise<T>, initial: T) {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const toastRef = useRef(toast);
-  toastRef.current = toast;
   const fnRef = useRef(fn);
-  fnRef.current = fn;
+  useEffect(() => { toastRef.current = toast; fnRef.current = fn; });
   const reload = useCallback(async () => {
     setError(null);
     try { setData(await fnRef.current()); }
@@ -21,7 +20,21 @@ export function useAsync<T>(fn: () => Promise<T>, initial: T) {
     }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const d = await fnRef.current();
+        if (!cancelled) setData(d);
+      } catch (e) {
+        if (cancelled) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        toastRef.current.error(`Couldn't load data: ${msg}`);
+      } finally { if (!cancelled) setLoading(false); }
+    })();
+    return () => { cancelled = true; };
+  }, []);
   return { data, loading, error, reload };
 }
 

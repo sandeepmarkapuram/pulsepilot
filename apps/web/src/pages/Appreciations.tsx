@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
-import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
+import { inputCls } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { aiEnabled, AI_MISSING_MSG, polishText } from '../lib/ai';
 import type { Appreciation, AppreciationKind } from '../lib/types';
 
-export const KINDS: Record<AppreciationKind, { label: string; emoji: string }> = {
+const KINDS: Record<AppreciationKind, { label: string; emoji: string }> = {
   high_five: { label: 'High Five', emoji: '🖐️' },
   teamwork: { label: 'Teamwork', emoji: '🤝' },
   innovation: { label: 'Innovation', emoji: '💡' },

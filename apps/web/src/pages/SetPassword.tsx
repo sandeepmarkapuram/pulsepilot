@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Button, ErrorNote, Field, inputCls } from '../components/ui';
+import { Button, ErrorNote, Field } from '../components/ui';
+import { inputCls } from '../lib/uiStyles';
 import { AuthShell } from './Login';
 
 /** Used both for a forced reset (temporary password) and for a password-recovery email link. */

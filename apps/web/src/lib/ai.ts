@@ -103,7 +103,7 @@ Context: ${JSON.stringify(ctx)}`;
   const j = parseJson<Record<string, unknown>>(raw);
   if (!j || typeof j.action !== 'string') {
     const t = cleanText(raw);
-    return { action: 'answer_question', answer: !t || /^[\[{]/.test(t) || /"action"\s*:/.test(t) ? COPILOT_FALLBACK : t.slice(0, 600) };
+    return { action: 'answer_question', answer: !t || /^[[{]/.test(t) || /"action"\s*:/.test(t) ? COPILOT_FALLBACK : t.slice(0, 600) };
   }
   const reason = typeof j.reason === 'string' ? j.reason.trim() : '';
   if (j.action === 'apply_leave' && isDate(j.start_date)) {

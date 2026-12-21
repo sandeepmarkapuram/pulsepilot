@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import CheckInCard from '../components/CheckInCard';
-import { Badge, Card, Empty, ErrorNote, PageHeader, Spinner, statusTone, td, th, Button } from '../components/ui';
+import { Badge, Card, Empty, ErrorNote, PageHeader, Spinner, Button } from '../components/ui';
+import { statusTone, td, th } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { fmtDate, fmtHours, fmtTime, parseYmd, ymd } from '../lib/dates';

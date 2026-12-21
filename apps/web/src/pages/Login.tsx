@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Button, ErrorNote, Field, inputCls } from '../components/ui';
+import { Button, ErrorNote, Field } from '../components/ui';
+import { inputCls } from '../lib/uiStyles';
 import { isConfigured } from '../lib/supabase';
 
 export function AuthShell({ title, children }: { title: string; children: React.ReactNode }) {

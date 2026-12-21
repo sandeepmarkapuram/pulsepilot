@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Button, ErrorNote, Field, inputCls } from './ui';
+import { Button, ErrorNote, Field } from './ui';
+import { inputCls } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';

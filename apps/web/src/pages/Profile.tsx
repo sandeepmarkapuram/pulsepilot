@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
-import { Button, Card, ErrorNote, Field, PageHeader, Spinner, inputCls } from '../components/ui';
+import { Button, Card, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
+import { inputCls } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import { fmtDate } from '../lib/dates';

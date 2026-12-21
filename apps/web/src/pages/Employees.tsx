@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Badge, Button, Card, ErrorNote, Field, PageHeader, Spinner, inputCls, td, th } from '../components/ui';
+import { Badge, Button, Card, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
+import { inputCls, td, th } from '../lib/uiStyles';
 import { invokeFn } from '../lib/supabase';
 import { supabase } from '../lib/supabase';
 import { useMembers } from '../lib/useMembers';

@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
-import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner, inputCls, statusTone, td, th } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
+import { inputCls, statusTone, td, th } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
@@ -9,7 +10,8 @@ import { fmtDate, isWeekend, parseYmd, ymd, type HolidayMap } from '../lib/dates
 import type { CompOffRequest, Holiday } from '../lib/types';
 import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
-import { BriefBar, InsightChips, useAiBrief } from '../components/AiBrief';
+import { BriefBar, InsightChips } from '../components/AiBrief';
+import { useAiBrief } from '../lib/useAiBrief';
 import { compOffInsights, type InsightMap } from '../lib/insights';
 
 export default function CompOff() {

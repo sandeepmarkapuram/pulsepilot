@@ -1,23 +1,9 @@
-import { useState } from 'react';
+import { useAiBrief } from '../lib/useAiBrief';
 import { Badge, Button } from './ui';
-import { AI_MISSING_MSG, aiEnabled, generateManagerBriefing, type BriefTag, type Briefing, type PendingItem } from '../lib/ai';
+import { AI_MISSING_MSG, aiEnabled, type BriefTag } from '../lib/ai';
 import type { Insight } from '../lib/insights';
 
 const tagTone = { Approve: 'green', Review: 'amber', Risk: 'red' } as const;
-
-export function useAiBrief(items: PendingItem[]) {
-  const [brief, setBrief] = useState<Briefing | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function run() {
-    setLoading(true); setError(null);
-    try { setBrief(await generateManagerBriefing(items)); }
-    catch (e) { setError(e instanceof Error ? e.message : 'AI brief failed'); }
-    finally { setLoading(false); }
-  }
-  const tagFor = (id: string): BriefTag | undefined => brief?.items.find((i) => i.id === id);
-  return { brief, loading, error, run, tagFor };
-}
 
 export function BriefBar({ ai, disabled }: { ai: ReturnType<typeof useAiBrief>; disabled?: boolean }) {
   return (

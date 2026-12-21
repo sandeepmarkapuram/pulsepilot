@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { findLeaveOverlap } from '../lib/leaveOverlap';
-import { Button, ErrorNote, Field, inputCls } from './ui';
+import { Button, ErrorNote, Field } from './ui';
+import { inputCls } from '../lib/uiStyles';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../lib/ai';

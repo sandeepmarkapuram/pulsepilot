@@ -7,7 +7,8 @@ import { useAuth } from '../context/AuthContext';
 import { isManagerRole } from '../lib/roles';
 import { fmtDate, fmtTime } from '../lib/dates';
 import type { RegularizationRequest } from '../lib/types';
-import { BriefBar, InsightChips, useAiBrief } from './AiBrief';
+import { BriefBar, InsightChips } from './AiBrief';
+import { useAiBrief } from '../lib/useAiBrief';
 import { notifyDecision } from '../lib/notify';
 import { regularizationInsights, type InsightMap } from '../lib/insights';
 

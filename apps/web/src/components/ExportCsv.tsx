@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Button, Card, ErrorNote, inputCls } from './ui';
+import { Button, Card, ErrorNote } from './ui';
+import { inputCls } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { unwrap } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';

@@ -27,20 +27,32 @@ export default function NotificationBell() {
   const ref = useRef<HTMLDivElement>(null);
   const uid = profile?.id;
 
-  const load = useCallback(async () => {
-    if (!uid) return;
+  const fetchAll = useCallback(async () => {
+    if (!uid) return null;
     const { data, error } = await supabase.from('notifications').select('id, title, message, link, is_read, created_at')
       .eq('user_id', uid).order('created_at', { ascending: false }).limit(30);
-    if (!error) setItems((data ?? []) as Notif[]);
     const c = await supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('is_read', false);
-    if (!c.error && c.count !== null) setUnread(c.count);
+    return { items: error ? null : ((data ?? []) as Notif[]), unread: !c.error && c.count !== null ? c.count : null };
   }, [uid]);
 
+  const load = useCallback(async () => {
+    const r = await fetchAll();
+    if (!r) return;
+    if (r.items) setItems(r.items);
+    if (r.unread !== null) setUnread(r.unread);
+  }, [fetchAll]);
+
   useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 60_000);
-    return () => clearInterval(t);
-  }, [load]);
+    let cancelled = false;
+    const tick = () => void fetchAll().then((r) => {
+      if (cancelled || !r) return;
+      if (r.items) setItems(r.items);
+      if (r.unread !== null) setUnread(r.unread);
+    });
+    tick();
+    const t = setInterval(tick, 60_000);
+    return () => { cancelled = true; clearInterval(t); };
+  }, [fetchAll]);
 
   useEffect(() => {
     if (!uid) return;

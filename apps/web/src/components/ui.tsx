@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { Tone } from '../lib/uiStyles';
 
 export function Card({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -31,15 +32,9 @@ const tones = {
   indigo: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300',
   slate: 'bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200',
 };
-export function Badge({ tone = 'slate', children }: { tone?: keyof typeof tones; children: ReactNode }) {
+export function Badge({ tone = 'slate', children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
 }
-export const statusTone = (s: string): keyof typeof tones =>
-  s === 'Approved' || s === 'Present' ? 'green' : s === 'Rejected' || s === 'Absent' ? 'red' : s === 'On Leave' ? 'indigo' : 'amber';
-
-export const inputCls =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
-
 export function Field({ label, children, error }: { label: string; children: ReactNode; error?: string | null }) {
   return (
     <label className="block text-sm">
@@ -72,6 +67,3 @@ export const Empty = ({ children, hint }: { children: ReactNode; hint?: ReactNod
   </div>
 );
 export const Spinner = () => <p className="py-6 text-center text-sm text-slate-500">Loading…</p>;
-
-export const th = 'px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400';
-export const td = 'px-3 py-2.5 text-sm';
