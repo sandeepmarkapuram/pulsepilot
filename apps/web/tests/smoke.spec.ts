@@ -464,7 +464,7 @@ test('8. Admin: Post Announcement', async ({ browser }) => {
   // Fallback: if the UI post failed, insert through the API (DB trigger still notifies) so the recipient checks can run.
   const found = async () => ((await db.from('flash_news').select('id').eq('title', title)).data ?? []).length;
   await c.step('announcement row exists in flash_news', async () => { await expect.poll(found, { timeout: 15_000 }).toBeGreaterThan(0); });
-  if (!(await found())) { const ins = await db.from('flash_news').insert({ title, body: 'seeded via API', organization_id: state.original.organization_id }); if (ins.error) await c.step('fallback seed of announcement via API', async () => { throw new Error(ins.error!.message); }); }
+  if (!(await found())) { const ins = await db.from('flash_news').insert({ title, organization_id: state.original.organization_id }); if (ins.error) await c.step('fallback seed of announcement via API', async () => { throw new Error(ins.error!.message); }); }
   const mgr = state.manager;
   await c.step('DB: "New announcement" notification created for the manager', async () => {
     expect(mgr, 'manager row missing').toBeTruthy();
@@ -662,7 +662,7 @@ for (const who of ['Employee', 'Manager'] as const) {
       await page.getByLabel('Check-Out Time').fill('18:00');
       await page.getByLabel('Reason').fill(reason);
       await page.getByRole('button', { name: 'Submit request' }).click();
-      await expectToast(page, /submitted|successfully|request (sent|created)/i, 'in-app success toast after submitting the regularization request (the app closes the dialog silently)');
+      await expectToast(page, /submitted|successfully|request (sent|created)/i, 'in-app success (the app closes the dialog silently after submit)');
     });
     await c.step('regularization row stored', async () => { await expect.poll(async () => ((await db.from('attendance_regularization_requests').select('id').eq('employee_id', row.id).like('reason', `%${reason}%`)).data ?? []).length, { timeout: 15_000 }).toBeGreaterThan(0); });
     c.done();
@@ -735,8 +735,10 @@ test(`${n}. Manager Bell → Approve Employee Regularization`, async ({ browser 
   await c.step('approve on the approval view', async () => {
     const item = mp.getByRole('listitem').filter({ hasText: regReason('Employee') });
     await expect(item).toBeVisible({ timeout: 20_000 });
-    await item.getByRole('button', { name: 'Approve' }).click();
-    await expect(item, `request still pending after Approve; alerts on screen: ${await alertTexts(mp)}`).toHaveCount(0, { timeout: 20_000 });
+    const [resp] = await Promise.all([mp.waitForResponse((r) => r.url().includes('/rpc/decide_regularization'), { timeout: 15_000 }).catch(() => null), item.getByRole('button', { name: 'Approve' }).click()]);
+    if (!resp) throw new Error(`Approve click sent no decide_regularization RPC; alerts on screen: ${await alertTexts(mp)}`);
+    if (!resp.ok()) throw new Error(`decide_regularization RPC HTTP ${resp.status()}: ${(await resp.text()).slice(0, 200)}`);
+    await expect(item, `RPC ok but request still listed; DB status=${(await db.from('attendance_regularization_requests').select('status').eq('employee_id', e.id).like('reason', `%${regReason('Employee')}%`).single()).data?.status}; alerts: ${await alertTexts(mp)}`).toHaveCount(0, { timeout: 20_000 });
     await expect.poll(async () => (await db.from('attendance_regularization_requests').select('status').eq('employee_id', e.id).like('reason', `%${regReason('Employee')}%`).single()).data?.status, { timeout: 15_000 }).toBe('Approved');
   });
   c.done();
