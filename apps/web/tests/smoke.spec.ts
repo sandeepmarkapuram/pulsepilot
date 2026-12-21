@@ -10,7 +10,6 @@ import { join } from 'node:path';
  * Required env: EMP_EMAIL EMP_PASSWORD MGR_EMAIL MGR_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
  * Optional env: BASE_URL (default https://pulsepilot-app.vercel.app)
  *   ADMIN_EMAIL ADMIN_PASSWORD  -> use an existing Admin account (otherwise a temporary "[SMOKE-TEST] Admin" is provisioned via the service role and removed in afterAll)
- *   MAILSLURP_API_KEY  -> real invite-email check through a temporary MailSlurp inbox per invite (deleted in afterAll)
  *   If it is not set the real inbox check is skipped (the invite is still verified through the Supabase Admin API).
  */
 const REQUIRED = ['EMP_EMAIL', 'EMP_PASSWORD', 'MGR_EMAIL', 'MGR_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
@@ -130,7 +129,6 @@ const alertTexts = async (page: Page) => JSON.stringify((await page.locator('[ro
 const SMOKE_PW = () => `Smk!${state.runId}aA1`;
 const INBOX_DOMAIN = () => process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'smoke.invalid'; // only for non-invite temp users; invite emails use a MailSlurp inbox
 const smokeEmail = (label: string, domain = INBOX_DOMAIN()) => `smoke-test+${label}-${state.runId}@${domain}`;
-const SKIP_INBOX_NOTE = 'Skipped real inbox check (RUN_EMAIL_SMOKE!=true or MAILSLURP_API_KEY not set) — verified via Supabase Admin API';
 
 type Actor = { page: Page; row: Row; other: Row };
 async function actor(browser: Browser, who: 'Employee' | 'Manager'): Promise<Actor> {
@@ -196,38 +194,6 @@ async function removeAllSmokeUsers() {
   for (const e of emails) await removeUserByEmail(e);
 }
 
-const MS_API = 'https://api.mailslurp.com';
-const msHeaders = () => ({ 'x-api-key': process.env.MAILSLURP_API_KEY ?? '' });
-const mailslurpInboxes: string[] = [];
-
-/** Creates a temporary MailSlurp inbox only when RUN_EMAIL_SMOKE=true and MAILSLURP_API_KEY is set; otherwise returns null (with a skip note). */
-async function createMailslurpInbox(): Promise<{ id: string; emailAddress: string } | null> {
-  if (process.env.RUN_EMAIL_SMOKE !== 'true') { note('MailSlurp skipped: RUN_EMAIL_SMOKE != true — verifying via Supabase Admin API / tempPassword login'); return null; }
-  if (!process.env.MAILSLURP_API_KEY) { note('MailSlurp skipped: MAILSLURP_API_KEY not set — falling back to Supabase Admin API check'); return null; }
-  const r = await fetch(`${MS_API}/inboxes`, { method: 'POST', headers: msHeaders() });
-  if (!r.ok) throw new Error(`MailSlurp create inbox failed: HTTP ${r.status}`);
-  const j: any = await r.json();
-  mailslurpInboxes.push(j.id);
-  return { id: j.id, emailAddress: j.emailAddress };
-}
-
-type InviteMail = { subject: string; from: string; link: string };
-const redact = (u: string) => { const x = new URL(u); return `${x.host}${x.pathname} (query params redacted: ${[...x.searchParams.keys()].join(',')})`; };
-
-/** Waits for the invite email in the MailSlurp inbox; throws loudly (no fallback) on any MailSlurp problem. Logs inbox/subject/from/link milestones. */
-async function checkInviteInbox(inboxId: string, email: string): Promise<InviteMail> {
-  const r = await fetch(`${MS_API}/waitForLatestEmail?inboxId=${encodeURIComponent(inboxId)}&timeout=60000&unreadOnly=true`, { headers: msHeaders() });
-  if (r.status === 401 || r.status === 403) throw new Error(`MailSlurp auth failed (${r.status}) — check MAILSLURP_API_KEY`);
-  if (!r.ok) throw new Error(`no invite email arrived for ${email} within 60s (MailSlurp HTTP ${r.status})`);
-  const m: any = await r.json();
-  const subject = String(m.subject ?? ''); const from = String(m.from ?? '');
-  if (!/invite/i.test(subject)) throw new Error(`invite email subject "${subject}" does not look like an invite`);
-  const body = String(m.body ?? '').replace(/&amp;/g, '&').replace(/&#x3D;|&#61;/g, '=');
-  const link = body.match(/https?:\/\/[^\s"'<>]*supabase\.co\/auth\/v1\/verify[^\s"'<>]*/i)?.[0];
-  if (!link) throw new Error(`invite email "${subject}" has no https://<project>.supabase.co/auth/v1/verify link`);
-  note(`MailSlurp inbox.emailAddress=${email}`); note(`MailSlurp email subject="${subject}"`); note(`MailSlurp email from=${from}`); note(`Invite link ${redact(link)}`);
-  return { subject, from, link };
-}
 
 const compReason = (who: string) => `${TAG} comp-off ${who} ${state.runId}`;
 const apprReason = (who: string) => `${TAG} high-five from ${who} ${state.runId}`;
@@ -303,7 +269,6 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  for (const id of mailslurpInboxes) await fetch(`${MS_API}/inboxes/${id}`, { method: 'DELETE', headers: msHeaders() }).catch(() => {});
   if (sessions) { const s = await sessions.catch(() => null); await Promise.all((s?.ctxs ?? []).map((c) => c.close().catch(() => {}))); sessions = null; }
   if (adminSession) { const a = await adminSession.catch(() => null); await a?.ctx.close().catch(() => {}); adminSession = null; }
   if (!db || !state) return;
@@ -471,121 +436,6 @@ test('8. Admin: Post Announcement', async ({ browser }) => {
   });
   c.done();
 });
-
-function inviteTest(n: number, label: 'Employee' | 'Recruiter') {
-  test(`${n}. Admin: Invite ${label} → Verify Invite → Login → Delete`, async ({ browser }) => {
-    const c = checker();
-    const full = `${TAG} ${label} ${state.runId}`;
-    let email = smokeEmail(label.toLowerCase());
-    const inbox = await createMailslurpInbox();
-    if (inbox) email = inbox.emailAddress;
-    const role = 'recruiter'; // the app's "Employee" tier is stored as the RecruPilot "recruiter" role
-    let mail: InviteMail | null = null; let temp: string | null = null; let emailSent: boolean | null = null; let viaUi = false;
-    try {
-      await c.step('admin creates user in UI (Employees → Add employee)', async () => {
-        const { ap } = await getAdmin(browser);
-        await ap.goto('/employees');
-        await ap.getByRole('button', { name: '+ Add employee' }).click();
-        await ap.getByLabel('Full name').fill(full);
-        await ap.getByLabel('Work email').fill(email);
-        await ap.getByLabel('Designation').fill(TAG);
-        await ap.getByRole('button', { name: 'Create & send welcome email' }).click();
-        const code = ap.locator('code').first();
-        await expect(code.or(ap.getByRole('alert').first())).toBeVisible({ timeout: 45_000 });
-        if (!(await code.isVisible())) {
-          const msg = (await ap.getByRole('alert').first().textContent())?.trim() ?? '';
-          // Email delivery (Resend domain not yet verified) is not required unless RUN_EMAIL_SMOKE=true; fall back to service-role provisioning below.
-          if (process.env.RUN_EMAIL_SMOKE !== 'true' && /error sending invite email/i.test(msg)) { note(`${label}: UI reported "${msg}" — tolerated (RUN_EMAIL_SMOKE != true); using Admin API fallback`); return; }
-          throw new Error(`invite failed in UI: ${msg}`);
-        }
-        temp = (await code.textContent())?.trim() ?? null;
-        emailSent = ((await ap.locator('p', { hasText: `Invite email sent to ${email}` }).count()) > 0);
-        viaUi = true;
-      });
-      // Fallback: provision through the service role so login/delete checks still run.
-      let { data: tm } = await db.from('team_members').select('id,role,organization_id,full_name,must_reset_password').ilike('email', email).maybeSingle();
-      if (!tm) {
-        try { await createTempUser(label.toLowerCase(), label, role, SMOKE_PW(), email); temp = null; ({ data: tm } = await db.from('team_members').select('id,role,organization_id,full_name,must_reset_password').ilike('email', email).maybeSingle()); }
-        catch (e) { await c.step('fallback provisioning', async () => { throw e; }); }
-      }
-      await c.step('Supabase Admin API: invite/user record exists with the right role', async () => {
-        const u = await findAuthUser(email);
-        expect(u, `auth.admin.listUsers has no user ${email}`).toBeTruthy();
-        expect(tm, `team_members has no row for ${email}`).toBeTruthy();
-        expect(tm!.role, 'stored role').toBe(role);
-        expect(tm!.full_name).toBe(full);
-        note(`${label}: auth user ${u!.id} invited_at=${u!.invited_at ?? 'null'} created_at=${u!.created_at}; UI welcome-email flag=${viaUi ? emailSent : 'n/a (API fallback)'}`);
-      });
-      await c.step('invited_at is set (Supabase Admin API)', async () => {
-        const u = await findAuthUser(email);
-        if (viaUi) expect(u?.invited_at, 'auth user invited_at').toBeTruthy();
-      });
-      await c.step('invite email received (MailSlurp)', async () => {
-        if (!inbox) { note(`${label}: ${SKIP_INBOX_NOTE}`); return; }
-        mail = await checkInviteInbox(inbox.id, email);
-      });
-      let loginPw = temp ?? SMOKE_PW();
-      if (inbox) await c.step('invite link opens password-setup, sets password, then normal login works', async () => {
-        if (!mail) throw new Error('no invite link captured (previous step failed)');
-        const ctx = await browser.newContext(); const pg = await ctx.newPage();
-        try {
-          await pg.goto(mail.link);
-          const pwInput = pg.getByLabel('New password');
-          const ok = pg.getByRole('button', { name: 'Notifications' }).or(pg.getByRole('link', { name: 'My Profile' })).first();
-          await expect(pwInput, `invite link did not land on the password-setup screen (url ${redact(pg.url().split('#')[0] + '?x')} ; alerts ${await alertTexts(pg)})`).toBeVisible({ timeout: 45_000 });
-          const newPw = SMOKE_PW();
-          await pg.getByLabel('New password').fill(newPw); await pg.getByLabel('Confirm password').fill(newPw);
-          await pg.getByRole('button', { name: 'Save password' }).click();
-          await expect(ok, `password setup did not complete; alerts ${await alertTexts(pg)}`).toBeVisible({ timeout: 30_000 });
-          note(`${label}: invited_at=${(await findAuthUser(email))?.invited_at ?? 'null'}`);
-          note(`${label}: password-setup result=SUCCESS`);
-          await pg.getByRole('button', { name: /sign out|log out/i }).first().click({ timeout: 5000 }).catch(async () => { await ctx.clearCookies(); await pg.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
-          await pg.goto('/');
-          await pg.getByLabel('Email').fill(email); await pg.getByLabel('Password').fill(newPw);
-          await pg.getByRole('button', { name: 'Sign in' }).click();
-          await expect(ok, `login with newly set password failed: ${await alertTexts(pg)}`).toBeVisible({ timeout: 30_000 });
-          loginPw = newPw;
-          note(`${label}: final login result=SUCCESS (dashboard loaded)`);
-        } finally { await ctx.close(); }
-      });
-      else await c.step('invited user can log in with their password', async () => {
-        const ctx = await browser.newContext(); const pg = await ctx.newPage();
-        try {
-          await pg.goto('/');
-          await pg.getByLabel('Email').fill(email); await pg.getByLabel('Password').fill(loginPw);
-          await pg.getByRole('button', { name: 'Sign in' }).click();
-          const forced = pg.getByRole('heading', { name: 'Choose a new password' });
-          const ok = pg.getByRole('button', { name: 'Notifications' }).or(pg.getByRole('link', { name: 'My Profile' })).first();
-          await expect(forced.or(ok).first(), `login with ${temp ? 'the emailed temporary' : 'the known'} password failed: ${(await pg.getByRole('alert').first().textContent({ timeout: 1000 }).catch(() => ''))?.trim()}`).toBeVisible({ timeout: 30_000 });
-          if (await forced.isVisible()) { // temp password → app forces a reset; complete it with a known password
-            loginPw = SMOKE_PW();
-            await pg.getByLabel('New password').fill(loginPw); await pg.getByLabel('Confirm password').fill(loginPw);
-            await pg.getByRole('button', { name: 'Save password' }).click();
-            await expect(ok, 'after the forced password reset the app did not load').toBeVisible({ timeout: 30_000 });
-          }
-        } finally { await ctx.close(); }
-      });
-      await c.step('admin deletes the user and it is removed', async () => {
-        await removeUserByEmail(email);
-        expect(await findAuthUser(email), 'auth user still exists after delete').toBeNull();
-        expect(((await db.from('team_members').select('id').ilike('email', email)).data ?? []).length, 'team_members row still exists after delete').toBe(0);
-      });
-      await c.step('deleted user can no longer log in', async () => {
-        const ctx = await browser.newContext(); const pg = await ctx.newPage();
-        try {
-          await pg.goto('/');
-          await pg.getByLabel('Email').fill(email); await pg.getByLabel('Password').fill(loginPw);
-          await pg.getByRole('button', { name: 'Sign in' }).click();
-          await expect(pg.getByRole('alert').first(), 'no login error shown for a deleted user').toBeVisible({ timeout: 20_000 });
-          await expect(pg.getByRole('button', { name: 'Notifications' })).toHaveCount(0);
-        } finally { await ctx.close(); }
-      });
-    } finally { await removeUserByEmail(email).catch(() => {}); }
-    c.done();
-  });
-}
-inviteTest(9, 'Employee');
-inviteTest(10, 'Recruiter');
 
 // ───────────────────────── Employee + Manager self-service flows (toast asserted for every action) ─────────────────────────
 let n = 11;

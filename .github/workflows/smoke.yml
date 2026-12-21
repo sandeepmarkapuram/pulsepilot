@@ -55,7 +55,6 @@ jobs:
           # Optional: existing admin account (otherwise a temporary [SMOKE-TEST] admin is provisioned) and real invite-inbox check.
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          MAILSLURP_API_KEY: ${{ secrets.MAILSLURP_API_KEY }}
 
       - name: Upload Playwright report
         if: failure()
