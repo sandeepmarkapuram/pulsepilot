@@ -437,7 +437,7 @@ test('8. Admin: Post Announcement', async ({ browser }) => {
 });
 
 // ───────────────────────── Employee + Manager self-service flows (toast asserted for every action) ─────────────────────────
-let n = 11;
+let n = 9;
 const TIME_RE = '\\d{1,2}:\\d{2}\\s*[AP]M';
 for (const who of ['Employee', 'Manager'] as const) {
   if (who === 'Manager') {
