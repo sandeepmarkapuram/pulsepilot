@@ -10,9 +10,8 @@ import { join } from 'node:path';
  * Required env: EMP_EMAIL EMP_PASSWORD MGR_EMAIL MGR_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
  * Optional env: BASE_URL (default https://pulsepilot-app.vercel.app)
  *   ADMIN_EMAIL ADMIN_PASSWORD  -> use an existing Admin account (otherwise a temporary "[SMOKE-TEST] Admin" is provisioned via the service role and removed in afterAll)
- *   MAILOSAUR_API_KEY MAILOSAUR_SERVER_ID  -> real invite-email check through Mailosaur (invitees get <anything>@<serverId>.mailosaur.net)
- *   SMOKE_INBOX_API_URL SMOKE_INBOX_API_KEY [SMOKE_INBOX_EMAIL_DOMAIN]  -> real invite-email check through a generic REST inbox (GET <url>?to=<email>, Bearer key)
- *   If no inbox env vars are set the real inbox check is skipped (the invite is still verified through the Supabase Admin API).
+ *   MAILSLURP_API_KEY  -> real invite-email check through a temporary MailSlurp inbox per invite (deleted in afterAll)
+ *   If it is not set the real inbox check is skipped (the invite is still verified through the Supabase Admin API).
  */
 const REQUIRED = ['EMP_EMAIL', 'EMP_PASSWORD', 'MGR_EMAIL', 'MGR_PASSWORD', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'] as const;
 const env = Object.fromEntries(REQUIRED.map((k) => [k, process.env[k] ?? ''])) as Record<(typeof REQUIRED)[number], string>;
@@ -131,7 +130,7 @@ const alertTexts = async (page: Page) => JSON.stringify((await page.locator('[ro
 const SMOKE_PW = () => `Smk!${state.runId}aA1`;
 const INBOX_DOMAIN = () => (process.env.MAILOSAUR_SERVER_ID ? `${process.env.MAILOSAUR_SERVER_ID}.mailosaur.net` : process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'example.com');
 const smokeEmail = (label: string, domain = INBOX_DOMAIN()) => `smoke-test+${label}-${state.runId}@${domain}`;
-const SKIP_INBOX_NOTE = 'Skipped real inbox check (no inbox API env vars set) — verified via Supabase Admin API';
+const SKIP_INBOX_NOTE = 'Skipped real inbox check (MAILSLURP_API_KEY not set) — verified via Supabase Admin API';
 
 type Actor = { page: Page; row: Row; other: Row };
 async function actor(browser: Browser, who: 'Employee' | 'Manager'): Promise<Actor> {
@@ -197,54 +196,32 @@ async function removeAllSmokeUsers() {
   for (const e of emails) await removeUserByEmail(e);
 }
 
-/** Real inbox check (optional): Mailosaur, or a generic REST inbox. Returns a description, or the skip note when no inbox env vars are set. */
-async function checkInviteInbox(email: string): Promise<string> {
-  const { MAILOSAUR_API_KEY: mk, MAILOSAUR_SERVER_ID: ms, SMOKE_INBOX_API_URL: url, SMOKE_INBOX_API_KEY: key } = process.env;
-  const subjectRe = process.env.SMOKE_INBOX_SUBJECT_REGEX ? new RegExp(process.env.SMOKE_INBOX_SUBJECT_REGEX, 'i') : null;
-  const deadline = Date.now() + 90_000;
-  let last = 'no message received';
-  if (mk && ms) {
-    const auth = `Basic ${Buffer.from(`${mk}:`).toString('base64')}`;
-    while (Date.now() < deadline) {
-      const r = await fetch(`https://mailosaur.com/api/messages/await?server=${encodeURIComponent(ms)}&timeout=10000`, { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ sentTo: email }) });
-      if (r.ok) {
-        const m: any = await r.json();
-        const to = (m.to ?? []).map((t: any) => String(t.email ?? '').toLowerCase());
-        const links = [...(m.html?.links ?? []), ...(m.text?.links ?? [])].map((l: any) => l.href).filter(Boolean);
-        if (!m.subject) throw new Error('invite email has no subject');
-        if (subjectRe && !subjectRe.test(m.subject)) throw new Error(`invite email subject "${m.subject}" does not match ${subjectRe}`);
-        if (!to.includes(email.toLowerCase())) throw new Error(`invite email recipient ${to.join(',')} != ${email}`);
-        if (!links.length) throw new Error(`invite email "${m.subject}" contains no link`);
-        return `Mailosaur: subject="${m.subject}" to=${email} link=${links[0].slice(0, 60)}`;
-      }
-      last = `Mailosaur HTTP ${r.status}`;
-      if (r.status === 401 || r.status === 403) throw new Error(`Mailosaur auth failed (${r.status}) — check MAILOSAUR_API_KEY`);
-    }
-    throw new Error(`no invite email arrived for ${email} within 90s (${last})`);
-  }
-  if (url && key) {
-    while (Date.now() < deadline) {
-      const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}to=${encodeURIComponent(email)}`, { headers: { Authorization: `Bearer ${key}`, 'X-API-Key': key } });
-      if (r.ok) {
-        const j: any = await r.json().catch(() => null);
-        const list: any[] = Array.isArray(j) ? j : j?.messages ?? j?.items ?? j?.data ?? (j ? [j] : []);
-        const m = list.find((x) => JSON.stringify(x).toLowerCase().includes(email.toLowerCase()));
-        if (m) {
-          const subject = String(m.subject ?? m.Subject ?? '');
-          const body = String(m.html ?? m.text ?? m.body ?? m.content ?? JSON.stringify(m));
-          const link = body.match(/https?:\/\/[^\s"'<>]+/)?.[0];
-          if (!subject) throw new Error('invite email has no subject');
-          if (subjectRe && !subjectRe.test(subject)) throw new Error(`invite email subject "${subject}" does not match ${subjectRe}`);
-          if (!link) throw new Error(`invite email "${subject}" contains no link`);
-          return `REST inbox: subject="${subject}" to=${email} link=${link.slice(0, 60)}`;
-        }
-        last = `inbox returned ${list.length} message(s), none for ${email}`;
-      } else last = `inbox HTTP ${r.status}`;
-      await new Promise((res) => setTimeout(res, 5000));
-    }
-    throw new Error(`no invite email arrived for ${email} within 90s (${last})`);
-  }
-  return SKIP_INBOX_NOTE;
+const MS_API = 'https://api.mailslurp.com';
+const msHeaders = () => ({ 'x-api-key': process.env.MAILSLURP_API_KEY ?? '' });
+const mailslurpInboxes: string[] = [];
+
+/** Creates a temporary MailSlurp inbox, or returns null (with a skip note) when MAILSLURP_API_KEY is unset. */
+async function createMailslurpInbox(): Promise<{ id: string; emailAddress: string } | null> {
+  if (!process.env.MAILSLURP_API_KEY) { note('MailSlurp skipped: MAILSLURP_API_KEY not set — falling back to Supabase Admin API check'); return null; }
+  const r = await fetch(`${MS_API}/inboxes`, { method: 'POST', headers: msHeaders() });
+  if (!r.ok) throw new Error(`MailSlurp create inbox failed: HTTP ${r.status}`);
+  const j: any = await r.json();
+  mailslurpInboxes.push(j.id);
+  return { id: j.id, emailAddress: j.emailAddress };
+}
+
+/** Waits for the invite email in the MailSlurp inbox and checks subject + Supabase invite link. */
+async function checkInviteInbox(inboxId: string, email: string): Promise<string> {
+  const r = await fetch(`${MS_API}/waitForLatestEmail?inboxId=${encodeURIComponent(inboxId)}&timeout=30000&unreadOnly=true`, { headers: msHeaders() });
+  if (r.status === 401 || r.status === 403) throw new Error(`MailSlurp auth failed (${r.status}) — check MAILSLURP_API_KEY`);
+  if (!r.ok) throw new Error(`no invite email arrived for ${email} within 30s (MailSlurp HTTP ${r.status})`);
+  const m: any = await r.json();
+  const subject = String(m.subject ?? '');
+  if (!/invite/i.test(subject)) throw new Error(`invite email subject "${subject}" does not look like an invite`);
+  const body = String(m.body ?? '');
+  const link = body.match(/https?:\/\/[^\s"'<>]*supabase[^\s"'<>]*(?:verify|invite|token)[^\s"'<>]*/i)?.[0];
+  if (!link) throw new Error(`invite email "${subject}" has no Supabase invite link`);
+  return `MailSlurp: subject="${subject}" to=${email} link=${link.slice(0, 60)}`;
 }
 
 const compReason = (who: string) => `${TAG} comp-off ${who} ${state.runId}`;
@@ -321,6 +298,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  for (const id of mailslurpInboxes) await fetch(`${MS_API}/inboxes/${id}`, { method: 'DELETE', headers: msHeaders() }).catch(() => {});
   if (sessions) { const s = await sessions.catch(() => null); await Promise.all((s?.ctxs ?? []).map((c) => c.close().catch(() => {}))); sessions = null; }
   if (adminSession) { const a = await adminSession.catch(() => null); await a?.ctx.close().catch(() => {}); adminSession = null; }
   if (!db || !state) return;
@@ -493,7 +471,9 @@ function inviteTest(n: number, label: 'Employee' | 'Recruiter') {
   test(`${n}. Admin: Invite ${label} → Verify Invite → Login → Delete`, async ({ browser }) => {
     const c = checker();
     const full = `${TAG} ${label} ${state.runId}`;
-    const email = smokeEmail(label.toLowerCase());
+    let email = smokeEmail(label.toLowerCase());
+    const inbox = await createMailslurpInbox();
+    if (inbox) email = inbox.emailAddress;
     const role = 'recruiter'; // the app's "Employee" tier is stored as the RecruPilot "recruiter" role
     let temp: string | null = null; let emailSent: boolean | null = null; let viaUi = false;
     try {
@@ -509,7 +489,7 @@ function inviteTest(n: number, label: 'Employee' | 'Recruiter') {
         await expect(code.or(ap.getByRole('alert').first())).toBeVisible({ timeout: 45_000 });
         if (!(await code.isVisible())) throw new Error(`invite failed in UI: ${(await ap.getByRole('alert').first().textContent())?.trim()}`);
         temp = (await code.textContent())?.trim() ?? null;
-        emailSent = ((await ap.locator('p', { hasText: `Created ${email}` }).first().textContent()) ?? '').includes('Welcome email sent.');
+        emailSent = ((await ap.locator('p', { hasText: `Invite email sent to ${email}` }).count()) > 0);
         viaUi = true;
       });
       // Fallback: provision through the service role so login/delete checks still run.
@@ -526,9 +506,13 @@ function inviteTest(n: number, label: 'Employee' | 'Recruiter') {
         expect(tm!.full_name).toBe(full);
         note(`${label}: auth user ${u!.id} invited_at=${u!.invited_at ?? 'null'} created_at=${u!.created_at}; UI welcome-email flag=${viaUi ? emailSent : 'n/a (API fallback)'}`);
       });
-      await c.step('real inbox check (optional)', async () => {
-        const res = await checkInviteInbox(email);
-        note(`${label}: ${res}`);
+      await c.step('invited_at is set (Supabase Admin API)', async () => {
+        const u = await findAuthUser(email);
+        if (viaUi) expect(u?.invited_at, 'auth user invited_at').toBeTruthy();
+      });
+      await c.step('invite email received (MailSlurp)', async () => {
+        if (!inbox) { note(`${label}: ${SKIP_INBOX_NOTE}`); return; }
+        note(`${label}: ${await checkInviteInbox(inbox.id, email)}`);
       });
       let loginPw = temp ?? SMOKE_PW();
       await c.step('invited user can log in with their password', async () => {

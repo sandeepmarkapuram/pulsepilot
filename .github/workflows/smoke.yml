@@ -44,11 +44,7 @@ jobs:
           # Optional: existing admin account (otherwise a temporary [SMOKE-TEST] admin is provisioned) and real invite-inbox check.
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-          MAILOSAUR_API_KEY: ${{ secrets.MAILOSAUR_API_KEY }}
-          MAILOSAUR_SERVER_ID: ${{ secrets.MAILOSAUR_SERVER_ID }}
-          SMOKE_INBOX_API_URL: ${{ secrets.SMOKE_INBOX_API_URL }}
-          SMOKE_INBOX_API_KEY: ${{ secrets.SMOKE_INBOX_API_KEY }}
-          SMOKE_INBOX_EMAIL_DOMAIN: ${{ secrets.SMOKE_INBOX_EMAIL_DOMAIN }}
+          MAILSLURP_API_KEY: ${{ secrets.MAILSLURP_API_KEY }}
 
       - name: Upload Playwright report
         if: failure()

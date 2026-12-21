@@ -57,7 +57,7 @@ export default function Employees() {
             </form>
             {result && (
               <div className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                <p>Created <b>{result.email}</b>. {result.sent ? 'Welcome email sent.' : 'Email was not sent (mail provider not configured), so share these credentials manually.'}</p>
+                <p>{result.sent ? <>Invite email sent to <b>{result.email}</b></> : <>Created <b>{result.email}</b>. Email was not sent, so share these credentials manually.</>}</p>
                 <p className="mt-1">Temporary password: <code className="rounded bg-white px-1.5 py-0.5 dark:bg-slate-900">{result.temp}</code> — they must change it at first sign-in.</p>
                 {result.warn && <p className="mt-1 font-medium text-amber-800 dark:text-amber-300">{result.warn}</p>}
               </div>

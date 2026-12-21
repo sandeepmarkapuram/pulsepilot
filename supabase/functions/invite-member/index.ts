@@ -37,9 +37,15 @@ Deno.serve(async (req) => {
     if (dup) return json({ error: 'A member with this email already exists' }, 409);
 
     const password = typeof b.password === 'string' && b.password.length >= 8 ? b.password : tempPassword();
-    const { data: created, error: cErr } = await admin.auth.admin.createUser({
-      email, password, email_confirm: true, user_metadata: { full_name: fullName },
+    // Sends Supabase's invite email; the user is created with invited_at set.
+    const { data: created, error: cErr } = await admin.auth.admin.inviteUserByEmail(email, {
+      data: { full_name: fullName },
     });
+    // Also set a known temporary password so the invitee can sign in directly (app forces a reset at first login).
+    if (!cErr && created?.user) {
+      const { error: pErr } = await admin.auth.admin.updateUserById(created.user.id, { password, email_confirm: true });
+      if (pErr) { await admin.auth.admin.deleteUser(created.user.id); return json({ error: `Could not set password: ${pErr.message}` }, 400); }
+    }
     if (cErr || !created.user) {
       const dupAuth = /already|registered|exists/i.test(cErr?.message ?? '');
       return json({ error: dupAuth ? 'A user with this email already exists' : (cErr?.message ?? 'Could not create user') }, dupAuth ? 409 : 400);
@@ -56,7 +62,7 @@ Deno.serve(async (req) => {
       await admin.auth.admin.deleteUser(created.user.id);
       return json({ error: `Could not create team member: ${mErr.message}` }, 400);
     }
-    return json({ member: { id: created.user.id, email, role }, tempPassword: password, emailSent: false, status: 'created' });
+    return json({ member: { id: created.user.id, email, role }, tempPassword: password, emailSent: true, status: 'invited' });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : 'Unexpected error' }, 500);
   }
