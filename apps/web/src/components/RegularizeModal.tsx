@@ -4,7 +4,7 @@ import { inputCls } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
-import { fmtDate, ymd } from '../lib/dates';
+import { fmtDate, parseYmd, todayYmd, ymd } from '../lib/dates';
 import { notifyApprovers } from '../lib/notify';
 import type { Attendance } from '../lib/types';
 
@@ -23,7 +23,7 @@ const toIso = (date: string, time: string) => {
 export default function RegularizeModal({ log, onClose, onSaved }: { log?: Attendance; onClose: () => void; onSaved: () => void }) {
   const { profile } = useAuth();
   const toast = useToast();
-  const yesterday = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return ymd(d); })();
+  const yesterday = (() => { const d = parseYmd(todayYmd()); d.setDate(d.getDate() - 1); return ymd(d); })();
   const [date, setDate] = useState(log?.work_date ?? yesterday);
   const [inT, setInT] = useState(hhmm(log?.check_in_at));
   const [outT, setOutT] = useState(hhmm(log?.check_out_at));

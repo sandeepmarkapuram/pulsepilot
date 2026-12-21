@@ -6,7 +6,7 @@ import { inputCls, statusTone, td, th } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
-import { fmtDate, isWeekend, parseYmd, ymd, type HolidayMap } from '../lib/dates';
+import { fmtDate, isWeekend, parseYmd, todayYmd, type HolidayMap } from '../lib/dates';
 import type { CompOffRequest, Holiday } from '../lib/types';
 import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
@@ -36,7 +36,7 @@ export default function CompOff() {
     if (!date) return setError('Please select the date you worked.');
     const d = parseYmd(date);
     const isHoliday = hmap.has(date) || hol.data.some((h) => h.holiday_date.slice(0, 10) === date);
-    if (d > new Date()) return setError('You can only claim comp-off for a day you have already worked.');
+    if (date > todayYmd()) return setError('You can only claim comp-off for a day you have already worked.');
     if (!isWeekend(d) && !isHoliday) return setError('Comp-Off can only be applied for work done on a weekend or company holiday.');
     if (q.data.some((r) => r.employee_id === profile!.id && r.worked_date === date && r.status !== 'Rejected')) return setError('You already have a request for that date.');
     setBusy(true);
@@ -70,7 +70,7 @@ export default function CompOff() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Apply for comp-off">
           <form onSubmit={apply} className="space-y-3">
-            <DatePickerField label="Date worked (weekend or holiday)" mode="non_working_days" holidays={hmap} value={date} maxDate={ymd(new Date())} onChange={setDate} />
+            <DatePickerField label="Date worked (weekend or holiday)" mode="non_working_days" holidays={hmap} value={date} maxDate={todayYmd()} onChange={setDate} />
             <p className="text-xs text-slate-500 dark:text-slate-400">Only weekends and company holidays can be selected for Comp-Off.</p>
             <Field label="Reason / work done *" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={3} required aria-invalid={!!reasonError} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError(null); }} /></Field>
             <ErrorNote message={error} />

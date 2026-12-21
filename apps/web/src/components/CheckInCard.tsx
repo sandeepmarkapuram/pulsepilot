@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
-import { fmtElapsed, fmtTime, ymd } from '../lib/dates';
+import { fmtElapsed, fmtTime, todayYmd } from '../lib/dates';
 import type { Attendance } from '../lib/types';
 import { Badge, Button, Card, ErrorNote } from './ui';
 import { statusTone } from '../lib/uiStyles';
@@ -14,7 +14,7 @@ const clock = (d: Date) => d.toLocaleTimeString('en-US', { hour: '2-digit', minu
 export default function CheckInCard({ onChange }: { onChange?: () => void }) {
   const { profile } = useAuth();
   const toast = useToast();
-  const today = ymd(new Date());
+  const today = todayYmd();
   const q = useAsync(async () => {
     const r = await supabase.from('attendance_logs').select('*').eq('employee_id', profile!.id).eq('work_date', today).maybeSingle();
     if (r.error) throw new Error(r.error.message);

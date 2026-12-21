@@ -9,7 +9,7 @@ import { RECRUPILOT_URL, supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { hasAppAccess, isAdminRole, isManagerRole } from '../lib/roles';
-import { daysUntilAnnual, nextAnnualYear, fmtDate, isWeekend, ymd } from '../lib/dates';
+import { daysUntilAnnual, fmtDate, isWeekend, nextAnnualYear, todayYmd } from '../lib/dates';
 import type { FlashNews, Holiday } from '../lib/types';
 import { useTeamLeaves } from '../lib/useTeamLeaves';
 import HrCopilot from '../components/HrCopilot';
@@ -34,7 +34,7 @@ export default function Dashboard() {
   const isAdminOrMgr = isAdminRole(profile?.role);
   const isManager = isManagerRole(profile!.role);
   const { members } = useMembers();
-  const today = ymd(new Date());
+  const today = todayYmd();
 
   const holiday = useAsync(async () => {
     const r = await supabase.from('holiday_calendar').select('*').gte('holiday_date', today).order('holiday_date').limit(1);

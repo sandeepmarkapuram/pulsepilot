@@ -3,7 +3,7 @@ import { Button, Card, Empty, ErrorNote, PageHeader } from '../components/ui';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useTeamLeaves } from '../lib/useTeamLeaves';
-import { fmtDate, parseYmd, ymd } from '../lib/dates';
+import { fmtDate, parseYmd, todayYmd, ymd } from '../lib/dates';
 import type { Holiday } from '../lib/types';
 
 const COLORS: Record<string, string> = {
@@ -16,7 +16,7 @@ export default function TeamCalendar() {
   const to = ymd(new Date(month.getFullYear(), month.getMonth() + 1, 0));
   const leaves = useTeamLeaves(from, to);
   const hol = useAsync(async () => unwrap(await supabase.from('holiday_calendar').select('*').gte('holiday_date', from).lte('holiday_date', to), [] as Holiday[]), [] as Holiday[]);
-  const [selected, setSelected] = useState(ymd(new Date()));
+  const [selected, setSelected] = useState(todayYmd());
   const { reload: reloadL } = leaves, { reload: reloadH } = hol;
   useEffect(() => { void reloadL(); void reloadH(); }, [from, reloadL, reloadH]);
 

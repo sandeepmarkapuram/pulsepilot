@@ -6,7 +6,7 @@ import { inputCls } from '../lib/uiStyles';
 import { isAdminRole } from '../lib/roles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
-import { fmtDate, parseYmd, ymd } from '../lib/dates';
+import { fmtDate, parseYmd, todayYmd } from '../lib/dates';
 import type { Holiday } from '../lib/types';
 
 export default function Holidays() {
@@ -20,7 +20,7 @@ export default function Holidays() {
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const today = ymd(new Date());
+  const today = todayYmd();
   const list = q.data.filter((h) => h.holiday_date.startsWith(String(year)));
 
   function reset() { setEditing(null); setDate(''); setTitle(''); setDesc(''); }

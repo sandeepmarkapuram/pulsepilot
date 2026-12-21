@@ -6,6 +6,7 @@ import { recruPilotConflicts } from '../lib/insights';
 import { useMembers } from '../lib/useMembers';
 import { useAuth } from '../context/AuthContext';
 import type { CompOffRequest, LeaveRequest, RegularizationRequest } from '../lib/types';
+import { todayYmd } from '../lib/dates';
 
 /** Manager-only: AI summary of pending approvals + RecruPilot coverage alert. Never throws. */
 export default function DailyDigest({ total }: { total: number }) {
@@ -19,7 +20,7 @@ export default function DailyDigest({ total }: { total: number }) {
   useEffect(() => {
     let off = false;
     void (async () => {
-      const r = await supabase.from('leave_requests').select('*').in('status', ['Approved', 'Pending']).gte('end_date', new Date().toISOString().slice(0, 10)).neq('employee_id', profile!.id);
+      const r = await supabase.from('leave_requests').select('*').in('status', ['Approved', 'Pending']).gte('end_date', todayYmd()).neq('employee_id', profile!.id);
       if (!off && !r.error) setAlerts(await recruPilotConflicts((r.data ?? []) as LeaveRequest[]));
     })();
     return () => { off = true; };

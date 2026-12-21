@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { isWeekend, parseYmd, ymd } from './dates';
+import { isWeekend, parseYmd, todayYmd } from './dates';
 import type { CompOffRequest, Holiday, LeaveRequest, RegularizationRequest } from './types';
 
 export type Insight = { text: string; tone: 'green' | 'amber' | 'red' | 'indigo' };
@@ -64,7 +64,7 @@ const ASSIGNEE_KEYS = ['assigned_to', 'assigned_recruiter_id', 'recruiter_id', '
 const DONE = /reject|hired|placed|withdraw|drop|closed|declined|archiv/i;
 export async function recruPilotConflicts(leaves: LeaveRequest[]): Promise<{ employee_id: string; candidates: number }[]> {
   try {
-    const upcoming = leaves.filter((l) => (l.status === 'Approved' || l.status === 'Pending') && l.end_date >= ymd(new Date()));
+    const upcoming = leaves.filter((l) => (l.status === 'Approved' || l.status === 'Pending') && l.end_date >= todayYmd());
     if (!upcoming.length) return [];
     const ids = new Set(upcoming.map((l) => l.employee_id));
     const counts = new Map<string, number>();
