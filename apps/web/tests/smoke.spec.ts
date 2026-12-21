@@ -464,7 +464,12 @@ test('8. Admin: Post Announcement', async ({ browser }) => {
   // Fallback: if the UI post failed, insert through the API (DB trigger still notifies) so the recipient checks can run.
   const found = async () => ((await db.from('flash_news').select('id').eq('title', title)).data ?? []).length;
   await c.step('announcement row exists in flash_news', async () => { await expect.poll(found, { timeout: 15_000 }).toBeGreaterThan(0); });
-  if (!(await found())) { const ins = await db.from('flash_news').insert({ title, organization_id: state.original.organization_id }); if (ins.error) await c.step('fallback seed of announcement via API', async () => { throw new Error(ins.error!.message); }); }
+  if (!(await found())) {
+    // Production's flash_news columns differ from the migrations (no `body`, NOT NULL `content`), so try the known shapes.
+    const org = state.original.organization_id; let lastErr = '';
+    for (const extra of [{}, { content: title }, { body: title }]) { const ins = await db.from('flash_news').insert({ title, organization_id: org, ...extra }); if (!ins.error) { lastErr = ''; break; } lastErr = ins.error.message; }
+    if (lastErr) await c.step('fallback seed of announcement via API', async () => { throw new Error(lastErr); });
+  }
   const mgr = state.manager;
   await c.step('DB: "New announcement" notification created for the manager', async () => {
     expect(mgr, 'manager row missing').toBeTruthy();
