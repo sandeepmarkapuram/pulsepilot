@@ -114,7 +114,6 @@ function checker() {
     done() { if (fails.length) throw new Error(fails.join(' ;; ')); },
   };
 }
-const note = (description: string) => { test.info().annotations.push({ type: 'note', description }); console.log(`[note] ${description}`); };
 /** Waits for a success toast; on failure reports every toast/alert that WAS on screen (e.g. the app's own error toast) as the exact reason. */
 async function expectToast(page: Page, re: RegExp, label: string, timeout = 10_000) {
   const seen = new Set<string>(); const end = Date.now() + timeout;
@@ -127,7 +126,7 @@ async function expectToast(page: Page, re: RegExp, label: string, timeout = 10_0
 }
 const alertTexts = async (page: Page) => JSON.stringify((await page.locator('[role=alert]').allTextContents().catch(() => [] as string[])).map((x) => x.trim()).filter(Boolean)).slice(0, 300);
 const SMOKE_PW = () => `Smk!${state.runId}aA1`;
-const INBOX_DOMAIN = () => process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'smoke.invalid'; // only for non-invite temp users; invite emails use a MailSlurp inbox
+const INBOX_DOMAIN = () => process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'smoke.invalid';
 const smokeEmail = (label: string, domain = INBOX_DOMAIN()) => `smoke-test+${label}-${state.runId}@${domain}`;
 
 type Actor = { page: Page; row: Row; other: Row };
