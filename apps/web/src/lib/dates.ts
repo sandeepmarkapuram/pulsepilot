@@ -22,6 +22,11 @@ export function daysUntilAnnual(s: string, today = new Date()): number {
   if (next < t0) next = new Date(t0.getFullYear() + 1, m - 1, d);
   return Math.round((next.getTime() - t0.getTime()) / 86_400_000);
 }
+export function nextAnnualYear(s: string, today = new Date()): number {
+  const [, m, d] = s.slice(0, 10).split('-').map(Number);
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return new Date(t0.getFullYear(), m - 1, d) < t0 ? t0.getFullYear() + 1 : t0.getFullYear();
+}
 export const fmtHours = (h: number | null) => (h == null ? '—' : `${h.toFixed(2)} h`);
 export const fmtElapsed = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));

@@ -8,7 +8,7 @@ import { RECRUPILOT_URL, supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { hasAppAccess, isAdminRole, isManagerRole } from '../lib/roles';
-import { daysUntilAnnual, fmtDate, isWeekend, ymd } from '../lib/dates';
+import { daysUntilAnnual, nextAnnualYear, fmtDate, isWeekend, ymd } from '../lib/dates';
 import type { FlashNews, Holiday } from '../lib/types';
 import { useTeamLeaves } from '../lib/useTeamLeaves';
 import HrCopilot from '../components/HrCopilot';
@@ -90,7 +90,7 @@ export default function Dashboard() {
     if (m.date_of_birth) { const d = daysUntilAnnual(m.date_of_birth); if (d <= 30) out.push({ key: `b${m.id}`, name: m.full_name, kind: 'birthday', days: d, date: m.date_of_birth }); }
     if (m.joining_date) {
       const d = daysUntilAnnual(m.joining_date);
-      const nextYear = new Date(Date.now() + d * 86_400_000).getFullYear();
+      const nextYear = nextAnnualYear(m.joining_date);
       const years = nextYear - Number(m.joining_date.slice(0, 4));
       if (d <= 30 && years > 0) out.push({ key: `a${m.id}`, name: m.full_name, kind: 'anniversary', days: d, date: m.joining_date, years });
     }
