@@ -128,7 +128,7 @@ async function expectToast(page: Page, re: RegExp, label: string, timeout = 10_0
 }
 const alertTexts = async (page: Page) => JSON.stringify((await page.locator('[role=alert]').allTextContents().catch(() => [] as string[])).map((x) => x.trim()).filter(Boolean)).slice(0, 300);
 const SMOKE_PW = () => `Smk!${state.runId}aA1`;
-const INBOX_DOMAIN = () => (process.env.MAILOSAUR_SERVER_ID ? `${process.env.MAILOSAUR_SERVER_ID}.mailosaur.net` : process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'example.com');
+const INBOX_DOMAIN = () => process.env.SMOKE_INBOX_EMAIL_DOMAIN || 'smoke.invalid'; // only for non-invite temp users; invite emails use a MailSlurp inbox
 const smokeEmail = (label: string, domain = INBOX_DOMAIN()) => `smoke-test+${label}-${state.runId}@${domain}`;
 const SKIP_INBOX_NOTE = 'Skipped real inbox check (MAILSLURP_API_KEY not set) — verified via Supabase Admin API';
 
@@ -153,7 +153,7 @@ function getAdmin(browser: Browser) {
 }
 
 /** Creates a confirmed auth user + team_members row (cloned from the smoke employee row so every NOT NULL column is satisfied). */
-async function createTempUser(label: string, display: string, role: string, password: string, email = smokeEmail(label, 'example.com')): Promise<{ id: string; email: string }> {
+async function createTempUser(label: string, display: string, role: string, password: string, email = smokeEmail(label)): Promise<{ id: string; email: string }> {
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: `${TAG} ${display} ${state.runId}` } });
   if (error || !data.user) throw new Error(`could not create temp user ${email}: ${error?.message}`);
   const id = data.user.id;
@@ -210,18 +210,22 @@ async function createMailslurpInbox(): Promise<{ id: string; emailAddress: strin
   return { id: j.id, emailAddress: j.emailAddress };
 }
 
-/** Waits for the invite email in the MailSlurp inbox and checks subject + Supabase invite link. */
-async function checkInviteInbox(inboxId: string, email: string): Promise<string> {
-  const r = await fetch(`${MS_API}/waitForLatestEmail?inboxId=${encodeURIComponent(inboxId)}&timeout=30000&unreadOnly=true`, { headers: msHeaders() });
+type InviteMail = { subject: string; from: string; link: string };
+const redact = (u: string) => { const x = new URL(u); return `${x.host}${x.pathname} (query params redacted: ${[...x.searchParams.keys()].join(',')})`; };
+
+/** Waits for the invite email in the MailSlurp inbox; throws loudly (no fallback) on any MailSlurp problem. Logs inbox/subject/from/link milestones. */
+async function checkInviteInbox(inboxId: string, email: string): Promise<InviteMail> {
+  const r = await fetch(`${MS_API}/waitForLatestEmail?inboxId=${encodeURIComponent(inboxId)}&timeout=60000&unreadOnly=true`, { headers: msHeaders() });
   if (r.status === 401 || r.status === 403) throw new Error(`MailSlurp auth failed (${r.status}) — check MAILSLURP_API_KEY`);
-  if (!r.ok) throw new Error(`no invite email arrived for ${email} within 30s (MailSlurp HTTP ${r.status})`);
+  if (!r.ok) throw new Error(`no invite email arrived for ${email} within 60s (MailSlurp HTTP ${r.status})`);
   const m: any = await r.json();
-  const subject = String(m.subject ?? '');
+  const subject = String(m.subject ?? ''); const from = String(m.from ?? '');
   if (!/invite/i.test(subject)) throw new Error(`invite email subject "${subject}" does not look like an invite`);
-  const body = String(m.body ?? '');
-  const link = body.match(/https?:\/\/[^\s"'<>]*supabase[^\s"'<>]*(?:verify|invite|token)[^\s"'<>]*/i)?.[0];
-  if (!link) throw new Error(`invite email "${subject}" has no Supabase invite link`);
-  return `MailSlurp: subject="${subject}" to=${email} link=${link.slice(0, 60)}`;
+  const body = String(m.body ?? '').replace(/&amp;/g, '&').replace(/&#x3D;|&#61;/g, '=');
+  const link = body.match(/https?:\/\/[^\s"'<>]*supabase\.co\/auth\/v1\/verify[^\s"'<>]*/i)?.[0];
+  if (!link) throw new Error(`invite email "${subject}" has no https://<project>.supabase.co/auth/v1/verify link`);
+  note(`MailSlurp inbox.emailAddress=${email}`); note(`MailSlurp email subject="${subject}"`); note(`MailSlurp email from=${from}`); note(`Invite link ${redact(link)}`);
+  return { subject, from, link };
 }
 
 const compReason = (who: string) => `${TAG} comp-off ${who} ${state.runId}`;
@@ -475,7 +479,7 @@ function inviteTest(n: number, label: 'Employee' | 'Recruiter') {
     const inbox = await createMailslurpInbox();
     if (inbox) email = inbox.emailAddress;
     const role = 'recruiter'; // the app's "Employee" tier is stored as the RecruPilot "recruiter" role
-    let temp: string | null = null; let emailSent: boolean | null = null; let viaUi = false;
+    let mail: InviteMail | null = null; let temp: string | null = null; let emailSent: boolean | null = null; let viaUi = false;
     try {
       await c.step('admin creates user in UI (Employees → Add employee)', async () => {
         const { ap } = await getAdmin(browser);
@@ -512,10 +516,33 @@ function inviteTest(n: number, label: 'Employee' | 'Recruiter') {
       });
       await c.step('invite email received (MailSlurp)', async () => {
         if (!inbox) { note(`${label}: ${SKIP_INBOX_NOTE}`); return; }
-        note(`${label}: ${await checkInviteInbox(inbox.id, email)}`);
+        mail = await checkInviteInbox(inbox.id, email);
       });
       let loginPw = temp ?? SMOKE_PW();
-      await c.step('invited user can log in with their password', async () => {
+      if (inbox) await c.step('invite link opens password-setup, sets password, then normal login works', async () => {
+        if (!mail) throw new Error('no invite link captured (previous step failed)');
+        const ctx = await browser.newContext(); const pg = await ctx.newPage();
+        try {
+          await pg.goto(mail.link);
+          const pwInput = pg.getByLabel('New password');
+          const ok = pg.getByRole('button', { name: 'Notifications' }).or(pg.getByRole('link', { name: 'My Profile' })).first();
+          await expect(pwInput, `invite link did not land on the password-setup screen (url ${redact(pg.url().split('#')[0] + '?x')} ; alerts ${await alertTexts(pg)})`).toBeVisible({ timeout: 45_000 });
+          const newPw = SMOKE_PW();
+          await pg.getByLabel('New password').fill(newPw); await pg.getByLabel('Confirm password').fill(newPw);
+          await pg.getByRole('button', { name: 'Save password' }).click();
+          await expect(ok, `password setup did not complete; alerts ${await alertTexts(pg)}`).toBeVisible({ timeout: 30_000 });
+          note(`${label}: invited_at=${(await findAuthUser(email))?.invited_at ?? 'null'}`);
+          note(`${label}: password-setup result=SUCCESS`);
+          await pg.getByRole('button', { name: /sign out|log out/i }).first().click({ timeout: 5000 }).catch(async () => { await ctx.clearCookies(); await pg.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }); });
+          await pg.goto('/');
+          await pg.getByLabel('Email').fill(email); await pg.getByLabel('Password').fill(newPw);
+          await pg.getByRole('button', { name: 'Sign in' }).click();
+          await expect(ok, `login with newly set password failed: ${await alertTexts(pg)}`).toBeVisible({ timeout: 30_000 });
+          loginPw = newPw;
+          note(`${label}: final login result=SUCCESS (dashboard loaded)`);
+        } finally { await ctx.close(); }
+      });
+      else await c.step('invited user can log in with their password', async () => {
         const ctx = await browser.newContext(); const pg = await ctx.newPage();
         try {
           await pg.goto('/');
