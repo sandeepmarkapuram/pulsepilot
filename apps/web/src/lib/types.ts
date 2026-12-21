@@ -43,7 +43,7 @@ export interface CompOffRequest {
   id: string; employee_id: string; worked_date: string; reason: string | null; status: Status; created_at: string;
 }
 export interface Holiday { id: string; holiday_date: string; name: string; description: string | null }
-export interface FlashNews { id: string; title: string; body: string | null; is_active: boolean; created_at: string }
+export interface FlashNews { id: string; title: string; content: string; is_active: boolean; created_at: string }
 export type AppreciationKind = 'high_five' | 'teamwork' | 'innovation' | 'customer_hero' | 'ownership';
 export interface Appreciation {
   id: string; sender_id: string; receiver_id: string; category: string; message: string; created_at: string;

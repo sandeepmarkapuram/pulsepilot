@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, ErrorNote, Field, inputCls } from './ui';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from './Toast';
 import { fmtDate, ymd } from '../lib/dates';
 import { notifyApprovers } from '../lib/notify';
 import type { Attendance } from '../lib/types';
@@ -20,6 +21,7 @@ const toIso = (date: string, time: string) => {
 /** `log` = regularize an existing row; otherwise a missed day (date picker, no existing log allowed). */
 export default function RegularizeModal({ log, onClose, onSaved }: { log?: Attendance; onClose: () => void; onSaved: () => void }) {
   const { profile } = useAuth();
+  const toast = useToast();
   const yesterday = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return ymd(d); })();
   const [date, setDate] = useState(log?.work_date ?? yesterday);
   const [inT, setInT] = useState(hhmm(log?.check_in_at));
@@ -33,7 +35,8 @@ export default function RegularizeModal({ log, onClose, onSaved }: { log?: Atten
     setError(null);
     if (!inT) return setError('Check-in time is required.');
     if (!reason.trim()) return setError('Reason is required.');
-    if (outT && outT < inT) return setError('Check-out must be after check-in.');
+    if (!outT) return setError('Check-out time is required.');
+    if (outT < inT) return setError('Check-out must be after check-in.');
     setBusy(true);
     try {
       let logId = log?.id ?? null;
@@ -45,13 +48,14 @@ export default function RegularizeModal({ log, onClose, onSaved }: { log?: Atten
       }
       const r = await supabase.from('attendance_regularization_requests').insert({
         organization_id: profile!.organization_id, employee_id: profile!.id, attendance_log_id: logId, work_date: date,
-        requested_check_in_at: toIso(date, inT), requested_check_out_at: outT ? toIso(date, outT) : null,
+        requested_check_in_at: toIso(date, inT), requested_check_out_at: toIso(date, outT),
         reason: reason.trim(), status: 'Pending',
       });
       if (r.error) throw new Error(r.error.code === '23505' ? 'A pending request already exists for that day.' : r.error.message);
       void notifyApprovers(profile!, 'New regularization request', `${profile!.full_name} requested attendance regularization for ${fmtDate(date)}.`, '/attendance');
+      toast.success('Regularization request submitted successfully');
       onSaved();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Failed'); }
+    } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit regularization request: ${m}`); }
     finally { setBusy(false); }
   }
 
@@ -62,7 +66,7 @@ export default function RegularizeModal({ log, onClose, onSaved }: { log?: Atten
         {!log && <Field label="Date"><input className={inputCls} type="date" required max={yesterday} value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Check-In Time"><input className={inputCls} type="time" required value={inT} onChange={(e) => setInT(e.target.value)} /></Field>
-          <Field label="Check-Out Time"><input className={inputCls} type="time" value={outT} onChange={(e) => setOutT(e.target.value)} /></Field>
+          <Field label="Check-Out Time"><input className={inputCls} type="time" required value={outT} onChange={(e) => setOutT(e.target.value)} /></Field>
         </div>
         <Field label="Reason"><textarea className={inputCls} rows={3} required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <ErrorNote message={error} />

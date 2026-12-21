@@ -63,7 +63,7 @@ export default function Dashboard() {
   async function post(e: FormEvent) {
     e.preventDefault();
     setNewsErr(null);
-    const r = await supabase.from('flash_news').insert({ title: title.trim(), body: body.trim() || null, organization_id: profile!.organization_id, created_by: profile!.id });
+    const r = await supabase.from('flash_news').insert({ title: title.trim(), content: body.trim() || title.trim(), organization_id: profile!.organization_id, created_by: profile!.id });
     if (r.error) { setNewsErr(r.error.message); toast.error(`Couldn't post announcement: ${r.error.message}`); return; }
     setTitle(''); setBody('');
     toast.success('Announcement posted successfully');
@@ -175,7 +175,7 @@ export default function Dashboard() {
                 <li key={n.id} className="rounded-lg border-l-4 border-indigo-500 bg-slate-50 p-3 dark:bg-slate-800/60">
                   <div className="flex items-start justify-between gap-2"><div className="font-semibold">{n.title}</div>
                     {isAdminOrMgr && <button className="text-xs font-medium text-slate-500 hover:text-rose-600" onClick={() => void archive(n.id)}>Archive</button>}</div>
-                  {n.body && <p className="text-sm text-slate-600 dark:text-slate-400">{n.body}</p>}
+                  {n.content && n.content !== n.title && <p className="text-sm text-slate-600 dark:text-slate-400">{n.content}</p>}
                   <p className="mt-1 text-xs text-slate-500">{new Date(n.created_at).toLocaleDateString()}</p>
                 </li>
               ))}
