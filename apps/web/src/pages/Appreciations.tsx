@@ -16,6 +16,10 @@ export const KINDS: Record<AppreciationKind, { label: string; emoji: string }> =
   ownership: { label: 'Ownership', emoji: '🏆' },
 };
 
+// DB stores the display label in appreciations.category (e.g. 'High Five').
+const kindOf = (category: string): AppreciationKind =>
+  (Object.keys(KINDS) as AppreciationKind[]).find((k) => KINDS[k].label === category) ?? 'high_five';
+
 export default function Appreciations() {
   const { profile } = useAuth();
   const toast = useToast();
@@ -37,7 +41,7 @@ export default function Appreciations() {
   async function send(e: FormEvent) {
     e.preventDefault();
     setBusy(true); setError(null);
-    const r = await supabase.from('appreciations').insert({ from_user: profile!.id, organization_id: profile!.organization_id, to_user: to, kind, message: message.trim() });
+    const r = await supabase.from('appreciations').insert({ sender_id: profile!.id, organization_id: profile!.organization_id, receiver_id: to, category: KINDS[kind].label, message: message.trim() });
     setBusy(false);
     if (r.error) { setError(r.error.message); toast.error(`Couldn't send high-five: ${r.error.message}`); return; }
     toast.success(`High-five sent to ${name(to)}!`);
@@ -72,17 +76,20 @@ export default function Appreciations() {
         <Card title="Appreciation feed" className="lg:col-span-2">
           {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty>No appreciations yet. Be the first!</Empty> : (
             <ul className="space-y-3">
-              {q.data.map((a) => (
+              {q.data.map((a) => {
+                const k = kindOf(a.category);
+                return (
                 <li key={a.id} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="text-lg">{KINDS[a.kind].emoji}</span>
-                    <span className="font-semibold">{name(a.from_user)}</span><span className="text-slate-500">→</span><span className="font-semibold">{name(a.to_user)}</span>
-                    <Badge tone="indigo">{KINDS[a.kind].label}</Badge>
+                    <span className="text-lg">{KINDS[k].emoji}</span>
+                    <span className="font-semibold">{name(a.sender_id)}</span><span className="text-slate-500">→</span><span className="font-semibold">{name(a.receiver_id)}</span>
+                    <Badge tone="indigo">{KINDS[k].label}</Badge>
                     <span className="ml-auto text-xs text-slate-500">{new Date(a.created_at).toLocaleDateString()}</span>
                   </div>
                   <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{a.message}</p>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           <div className="mt-2"><ErrorNote message={q.error} /></div>

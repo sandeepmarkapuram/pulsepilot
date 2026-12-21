@@ -46,6 +46,6 @@ export interface Holiday { id: string; holiday_date: string; name: string; descr
 export interface FlashNews { id: string; title: string; body: string | null; is_active: boolean; created_at: string }
 export type AppreciationKind = 'high_five' | 'teamwork' | 'innovation' | 'customer_hero' | 'ownership';
 export interface Appreciation {
-  id: string; from_user: string; to_user: string; kind: AppreciationKind; message: string; created_at: string;
+  id: string; sender_id: string; receiver_id: string; category: string; message: string; created_at: string;
 }
 export type Member = Pick<Profile, 'id' | 'full_name' | 'email' | 'role' | 'designation' | 'is_active' | 'date_of_birth' | 'joining_date'>;
