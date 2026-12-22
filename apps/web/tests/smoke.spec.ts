@@ -19,7 +19,7 @@ const TAG = '[SMOKE-TEST]';
 type Row = Record<string, any>;
 const STATE_FILE = join(tmpdir(), 'pulsepilot-smoke-state.json');
 // Playwright restarts the worker after any failed test (re-running beforeAll/afterAll), so the pre-test snapshot lives in a file.
-interface State { original: Row; manager: Row | null; attendance: Row[]; runId: string; startedAt: string }
+interface State { leaveKey?: string; original: Row; manager: Row | null; attendance: Row[]; runId: string; startedAt: string }
 let db: SupabaseClient;
 let state: State;
 let managerId: string | null = null;
@@ -64,8 +64,22 @@ const badgeCount = async (page: Page) => {
 
 
 const reasonText = () => `${TAG} e2e ${state.runId}`;
-const leaveDate = nextWeekday();
-const leaveKey = ymd(leaveDate);
+// First weekday the employee has no Pending/Approved leave on; resolved in beforeAll (needs the DB) and persisted in the state file so a worker restart keeps the same date.
+let leaveDate = nextWeekday();
+let leaveKey = ymd(leaveDate);
+const parseYmd = (k: string) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+async function firstUnbookedWeekday(employeeId: string): Promise<Date> {
+  const { data, error } = await db.from('leave_requests').select('start_date,end_date').eq('employee_id', employeeId).in('status', ['Pending', 'Approved']);
+  if (error) throw new Error(`leave_requests query failed: ${error.message}`);
+  const booked = (data ?? []) as { start_date: string; end_date: string }[];
+  let d = nextWeekday();
+  for (let i = 0; i < 120; i++) {
+    const k = ymd(d);
+    if (!booked.some((r) => r.start_date <= k && r.end_date >= k)) return d;
+    d = weekdayAfter(d, 1);
+  }
+  throw new Error('no unbooked weekday found in the next 120 weekdays');
+}
 
 /** Employee-facing and manager-facing logged-in pages, created lazily once per worker; a login failure is reported by every step with the exact reason. */
 let sessions: Promise<{ ep: Page; mp: Page; ctxs: BrowserContext[] }> | null = null;
@@ -260,8 +274,10 @@ test.beforeAll(async () => {
     if (error || !emp) throw new Error(`Employee row not found in team_members: ${error?.message ?? env.EMP_EMAIL}`);
     const { data: mgrRow } = await db.from('team_members').select('*').ilike('email', env.MGR_EMAIL).maybeSingle();
     state = { original: emp, manager: mgrRow ?? null, attendance: await snapshotAttendance([emp.id, ...(mgrRow ? [mgrRow.id] : [])]), runId: String(Date.now()), startedAt: new Date().toISOString() };
+    state.leaveKey = ymd(await firstUnbookedWeekday(emp.id));
     writeFileSync(STATE_FILE, JSON.stringify(state)); // written BEFORE any data is created so cleanup always has the snapshot
   }
+  if (state.leaveKey) { leaveKey = state.leaveKey; leaveDate = parseYmd(leaveKey); }
   console.log(`Snapshot: id=${state.original.id} casual=${state.original.casual_leave_balance} reporting_manager_id=${state.original.reporting_manager_id ?? '(none)'}`);
   const { data: mgr } = await db.from('team_members').select('id').ilike('email', env.MGR_EMAIL).maybeSingle();
   managerId = mgr?.id ?? null;
