@@ -459,7 +459,7 @@ for (const who of ['Employee', 'Manager'] as const) {
   if (who === 'Manager') {
     test(`${n++}. Manager: Apply Leave`, async ({ browser }) => {
       const { page, row } = await actor(browser, who);
-      const date = weekdayAfter(leaveDate, 3);
+      const date = await firstUnbookedWeekday(row.id); // manager's own first unbooked weekday; pickDay pages forward to its month
       const reason = `${TAG} manager leave ${state.runId}`;
       const c = checker();
       await c.step('UI apply leave + success toast', async () => {
