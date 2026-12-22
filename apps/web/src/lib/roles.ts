@@ -16,6 +16,9 @@ export const INVITE_ROLE: Record<Tier, string> = { admin: 'hr_admin', manager: '
 export const isManagerRole = (role: string | null | undefined): boolean =>
   role === 'manager' || role === 'hr_manager' || role === 'team_lead' || role === 'Manager';
 
+/** Approvers for leave and regularization queues: Managers and org admins (matches DB RLS). */
+export const isApproverRole = (role: string | null | undefined): boolean => isManagerRole(role) || isAdminRole(role);
+
 /** True only for Admin-tier roles (same set as the DB is_admin() helper). */
 export const isAdminRole = (role: string | null | undefined): boolean =>
   role === 'admin' || role === 'hr_admin' || role === 'org_admin' || role === 'super_admin' || role === 'Admin';

@@ -20,7 +20,7 @@ In this manual **"HR Manager"** means a `hr_manager` Manager; **"Org Admin"** me
 
 > **Cancelling a leave.** On **Leaves → My requests**, click **Cancel** on any of your own *Pending* or *Approved* requests and confirm. Cancellation is instant (no approval needed); an approved leave's days are returned to your balance immediately and your manager is notified. Rejected or already-cancelled requests can't be cancelled.
 
-> **Where the approval screens appear in the app today:** the **Leaves → Pending approvals** list and the **Attendance → Regularization approvals** card are shown to **Manager-role** users; the **Comp-Off → Pending approvals** list is shown to **Managers and Admins**. The database authorizes Admins for all three request types, and Admins can approve in bulk through HR Copilot (§13.2). If you are an Admin and do not see a leave/regularization queue, that is current UI behaviour, not a permissions error.
+> **Where the approval screens appear:** the **Leaves → Pending approvals** list, the **Attendance → Regularization approvals** card and the **Comp-Off → Pending approvals** list are shown to **Managers and Admins** alike, matching the database permissions. Admins can also approve in bulk through HR Copilot (§13.2).
 
 ---
 
@@ -96,7 +96,7 @@ Top to bottom you see:
 Inside **Immediate attention** managers see **✨ AI Daily Digest**.
 1. If nothing is pending it says *"Nothing is waiting for your approval."*
 2. Otherwise click **Summarize** → *"Click Summarize for a 2-sentence digest of what is pending."* becomes a two-sentence summary of up to 10 pending leave, comp-off and regularization requests each. The button then reads **Refresh**.
-3. If AI is not configured you see *"Configure VITE_GROQ_API_KEY to enable AI features"* and the button is disabled.
+3. If AI is not configured on the server or is unavailable, the action shows an error message instead of a result.
 4. An amber **RecruPilot coverage:** banner may appear — *"<name> has n active candidates and an approved/pending leave."* It means someone with open recruiting work is going on leave.
 
 ### 2.3 Who is out today (privacy)
@@ -182,7 +182,7 @@ Fix a missed or wrong attendance day.
 
 ### 4B. Reviewing requests (Manager)
 
-**Who can use it:** Manager-role users (reporting manager of the employee, or any Manager if the employee has none). The database also lets Admins decide.
+**Who can use it:** Managers (reporting manager of the employee, or any Manager if the employee has none) and Admins.
 **Prerequisites:** a pending request from someone else.
 
 **Via the Bell (fastest)**
@@ -425,7 +425,7 @@ Admins see **Archive** on each item; it hides the announcement for everyone (it 
 
 ## 13. AI Briefs / HR Copilot
 
-AI features are optional and require the deployment to have a Groq key configured. If it is missing, the controls are disabled and show *"Configure VITE_GROQ_API_KEY to enable AI features"*. **The AI never approves or submits anything on its own** — you always confirm.
+AI features are optional and run through a secure server-side service; the Groq key is stored in Supabase secrets and never reaches your browser. If it has not been configured, AI actions show an error. **The AI never approves or submits anything on its own** — you always confirm.
 
 ### 13.1 AI Brief on approval pages (Managers)
 **Where:** **Leaves → Pending approvals**, **Comp-Off → Pending approvals**, **Attendance → Regularization approvals**.

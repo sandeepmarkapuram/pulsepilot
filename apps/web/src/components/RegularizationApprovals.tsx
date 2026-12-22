@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
 import { useAuth } from '../context/AuthContext';
-import { isManagerRole } from '../lib/roles';
+import { isApproverRole } from '../lib/roles';
 import { fmtDate, fmtTime } from '../lib/dates';
 import type { RegularizationRequest } from '../lib/types';
 import { BriefBar, InsightChips } from './AiBrief';
@@ -16,7 +16,7 @@ import { regularizationInsights, type InsightMap } from '../lib/insights';
 export default function RegularizationApprovals({ onDecided }: { onDecided?: () => void }) {
   const { profile } = useAuth();
   const { name } = useMembers();
-  const allowed = isManagerRole(profile?.role);
+  const allowed = isApproverRole(profile?.role);
   const q = useAsync(async () => allowed
     ? unwrap(await supabase.from('attendance_regularization_requests').select('*').eq('status', 'Pending').neq('employee_id', profile!.id).order('created_at'), [] as RegularizationRequest[])
     : [], [] as RegularizationRequest[]);

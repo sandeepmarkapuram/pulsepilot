@@ -6,7 +6,7 @@ import { inputCls, statusTone, td, th } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
-import { isManagerRole } from '../lib/roles';
+import { isApproverRole } from '../lib/roles';
 import { fmtDate, nonWorkingReason, workingDaysBetween, type HolidayMap } from '../lib/dates';
 import DatePickerField from '../components/DatePickerField';
 import { fetchHolidayMap } from '../lib/holidays';
@@ -95,7 +95,7 @@ export default function Leaves() {
     await refreshProfile();
   }
 
-  const isManager = isManagerRole(profile!.role);
+  const isManager = isApproverRole(profile!.role);
   const mine = q.data.filter((r) => r.employee_id === profile!.id);
   const pending = q.data.filter((r) => r.status === 'Pending' && (r.employee_id !== profile!.id));
 

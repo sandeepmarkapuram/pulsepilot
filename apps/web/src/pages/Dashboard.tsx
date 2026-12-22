@@ -8,7 +8,7 @@ import { inputCls } from '../lib/uiStyles';
 import { RECRUPILOT_URL, supabase } from '../lib/supabase';
 import { unwrap, useAsync } from '../lib/useAsync';
 import { useMembers } from '../lib/useMembers';
-import { hasAppAccess, isAdminRole, isManagerRole } from '../lib/roles';
+import { hasAppAccess, isAdminRole, isApproverRole } from '../lib/roles';
 import { daysUntilAnnual, fmtDate, isWeekend, nextAnnualYear, todayYmd } from '../lib/dates';
 import type { FlashNews, Holiday } from '../lib/types';
 import { useTeamLeaves } from '../lib/useTeamLeaves';
@@ -32,7 +32,7 @@ export default function Dashboard() {
   const { profile } = useAuth();
   const toast = useToast();
   const isAdminOrMgr = isAdminRole(profile?.role);
-  const isManager = isManagerRole(profile!.role);
+  const isManager = isApproverRole(profile!.role);
   const { members } = useMembers();
   const today = todayYmd();
 

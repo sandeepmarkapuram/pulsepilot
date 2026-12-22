@@ -12,7 +12,7 @@
 ### Multi-tenant SaaS / PaaS model
 - **Tenant = `organizations` row.** Every PulsePilot table carries an organization column (`organization_id`; `org_id` on `leave_balance_logs`) and every RLS policy pins reads/writes to the caller's organization via `current_user_org_id()`.
 - **SaaS:** one shared Supabase project and one deployed SPA serve many organizations; isolation is enforced in Postgres (RLS + triggers), not in the client.
-- **PaaS / dedicated:** the same code and migrations can be pointed at a dedicated Supabase project (own database, own domain). The only runtime configuration is environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_RECRUPILOT_URL`, `VITE_GROQ_API_KEY`, optional `VITE_VAPID_PUBLIC_KEY`).
+- **PaaS / dedicated:** the same code and migrations can be pointed at a dedicated Supabase project (own database, own domain). The only runtime configuration is environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_RECRUPILOT_URL`, optional `VITE_VAPID_PUBLIC_KEY`).
 
 ### Coexistence with sibling apps (RecruPilot)
 PulsePilot runs against the **same Supabase project** as RecruPilot and deliberately reuses its identity layer:
@@ -48,7 +48,7 @@ Versions are the **installed** versions in `apps/web/node_modules` (the `package
 | Lint plugins | `typescript-eslint` 8.76.0, `eslint-plugin-react-hooks` 7.1.1, `eslint-plugin-react-refresh` ^0.5.8, `@eslint/js` ^10.0.1, `globals` ^17.15.0 | — | — |
 | Backend platform | Supabase (Auth, PostgREST, Realtime, Edge Functions on Deno, Postgres) | managed | — |
 | Edge Function client | `@supabase/supabase-js@2` via `esm.sh` | v2 | — |
-| AI (optional) | Groq OpenAI-compatible API (`api.groq.com/openai/v1`), model auto-selected at runtime | — | — |
+| AI (optional) | Groq OpenAI-compatible API (`api.groq.com/openai/v1`), called only from the `ai-proxy` Edge Function; model auto-selected server-side | — | — |
 | Hosting | Vercel (SPA rewrite in `apps/web/vercel.json`; Production URL used by CI) | — | — |
 | CI | GitHub Actions (`.github/workflows/smoke.yml`), Node 22, `actions/checkout@v4`, `actions/setup-node@v4`, `actions/upload-artifact@v4`, `ubuntu-latest` | — | — |
 
@@ -67,7 +67,7 @@ flowchart LR
     SPA -->|"REST + RPC (JWT)"| REST["PostgREST"]
     SPA -->|"Realtime: notifications INSERT"| RT["Supabase Realtime"]
     SPA -->|"functions.invoke"| EF["Edge Functions (Deno)<br/>invite-member<br/>complete-password-reset"]
-    SPA -.->|"optional, key in browser"| AI["Groq API<br/>HR Copilot / AI Brief / Digest"]
+    SPA -.->|"supabase.functions.invoke ai-proxy (JWT-verified, key server-side)"| AI["Groq API<br/>HR Copilot / AI Brief / Digest"]
 
     AUTH --> PG
     REST --> PG
@@ -222,7 +222,8 @@ All helper functions pin `search_path = public` and `EXECUTE` is revoked from `p
 An `AFTER UPDATE` trigger on `team_members` writes one row **per changed balance column**, in the same transaction, for *every* writer (RPC, admin edit, service role). RPCs tag the change via transaction-local settings (`pulsepilot.balance_reason`, `pulsepilot.balance_ref`); untagged changes are recorded as `manual_adjustment`. The table is read-only to clients (employees see their own rows; Admin/`hr_manager` see the org's).
 
 ### 5.7 Known considerations (not changed by this task)
-- `VITE_GROQ_API_KEY` is a `VITE_` variable, i.e. it is bundled into the browser. Treat it as a low-privilege, rate-limited key or proxy it.
+- **Groq key is server-side only.** The `ai-proxy` Edge Function (`supabase/functions/ai-proxy`) reads `GROQ_API_KEY` from Supabase secrets, verifies the caller's JWT and active `team_members` row, resolves the model and calls Groq. The browser never sees the key (no `VITE_GROQ_*` variable exists). Set it with `supabase secrets set GROQ_API_KEY=<key> --project-ref mjxzxoudehqnreblheda` and deploy with `supabase functions deploy ai-proxy --project-ref mjxzxoudehqnreblheda`.
+- **Approval queues:** Leaves → Pending approvals, Attendance → Regularization approvals and the Dashboard attention counts are shown to Managers **and** Admin-tier roles (`isApproverRole` in `lib/roles.ts`), matching Comp-Off and the DB RLS policies.
 - Regularization notifications (and their decisions) are inserted **client-side** by `lib/notify.ts` and are not routed to the reporting manager; leave/comp-off/attendance/announcement/appreciation notifications are server triggers.
 - There is no UI to cancel a leave (the `Cancelled` status exists), to edit balances, or to assign a reporting manager; these are SQL/dashboard operations (see the User Manual, §14).
 

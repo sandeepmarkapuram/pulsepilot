@@ -1,32 +1,10 @@
-/** Reusable Groq helper: resolves a live chat model, cleans output, parses JSON safely. */
+/** Reusable AI helper: cleans output, parses JSON safely. */
 
-const API = 'https://api.groq.com/openai/v1';
-const KEY = (import.meta.env.VITE_GROQ_API_KEY as string | undefined)?.trim();
-export const AI_MISSING_MSG = 'Configure VITE_GROQ_API_KEY to enable AI features';
-export const aiEnabled = Boolean(KEY && !KEY.startsWith('YOUR_'));
+import { supabase } from './supabase';
 
-// ---------- model resolution ----------
-const EXCLUDE = /whisper|tts|playai|orpheus|guard|safeguard|embed|moderation|transcribe/i;
-const REASONING = /qwen3|deepseek-r1|gpt-oss|reason|\br1\b|qwq|thinking/i;
-const PREFER = /instant|8b|instruct|versatile|70b|scout|maverick|kimi/i;
-
-let modelsPromise: Promise<string[]> | null = null;
-const badModels = new Set<string>();
-
-async function listModels(): Promise<string[]> {
-  const res = await fetch(`${API}/models`, { headers: { Authorization: `Bearer ${KEY}` } });
-  if (!res.ok) throw new Error(`Could not list AI models (${res.status})`);
-  const json = (await res.json()) as { data?: { id: string; active?: boolean }[] };
-  const ids = (json.data ?? []).filter((m) => m.active !== false && !EXCLUDE.test(m.id)).map((m) => m.id);
-  const score = (id: string) => (REASONING.test(id) ? 0 : 10) + (PREFER.test(id) ? 3 : 0) + (/instant|8b/i.test(id) ? 2 : 0);
-  const sorted = ids.sort((a, b) => score(b) - score(a));
-  if (!sorted.length) throw new Error('No active AI chat models are available.');
-  return sorted;
-}
-function models() {
-  modelsPromise ??= listModels().catch((e) => { modelsPromise = null; throw e; });
-  return modelsPromise;
-}
+// The Groq key lives server-side (Supabase secret GROQ_API_KEY); calls go through the `ai-proxy` Edge Function.
+export const AI_MISSING_MSG = 'AI is not available right now';
+export const aiEnabled = true;
 
 // ---------- output cleaning ----------
 export function cleanText(s: string): string {
@@ -46,32 +24,19 @@ export function parseJson<T>(s: string): T | null {
 }
 
 async function chat(system: string, user: string, json: boolean, temperature = 0.3): Promise<string> {
-  if (!aiEnabled) throw new Error(AI_MISSING_MSG);
-  const candidates = (await models()).filter((m) => !badModels.has(m)).slice(0, 4);
-  let lastErr = 'AI request failed';
-  for (const model of candidates) {
-    const res = await fetch(`${API}/chat/completions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model, temperature, max_tokens: 700,
-        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-        ...(json ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    }).catch((e: unknown) => { throw new Error(e instanceof Error ? e.message : 'Network error'); });
-    if (res.ok) {
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-      const out = cleanText(data.choices?.[0]?.message?.content ?? '');
-      if (out) return out;
-      lastErr = 'The AI returned an empty response.';
-      continue;
+  const { data, error } = await supabase.functions.invoke('ai-proxy', { body: { system, user, json, temperature } });
+  if (error) {
+    let msg = error.message || 'AI request failed';
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      const body = (await ctx.json().catch(() => null)) as { error?: string } | null;
+      if (body?.error) msg = body.error;
     }
-    const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-    lastErr = body.error?.message ?? `AI error (${res.status})`;
-    if (res.status === 401 || res.status === 429) throw new Error(lastErr);
-    badModels.add(model); // retired / unsupported / bad request: try the next model
+    throw new Error(msg);
   }
-  throw new Error(lastErr);
+  const out = cleanText((data as { content?: string } | null)?.content ?? '');
+  if (!out) throw new Error('The AI returned an empty response.');
+  return out;
 }
 
 // ---------- 1. HR Copilot ----------
