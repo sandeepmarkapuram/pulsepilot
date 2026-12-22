@@ -634,3 +634,48 @@ test(`${n}. Manager Bell → Approve Employee Regularization`, async ({ browser 
   });
   c.done();
 });
+
+// ───────────────────────── Employee: self-service cancel of an approved leave ─────────────────────────
+test('25. Employee: Cancel Approved Leave & Verify Balance Restored', async ({ browser }) => {
+  const { ep, mp } = await getSessions(browser);
+  const e = state.original; const reason = `${TAG} cancel ${state.runId}`;
+  const balance = async () => Number((await db.from('team_members').select('casual_leave_balance').eq('id', e.id).single()).data?.casual_leave_balance);
+  const day = await firstUnbookedWeekday(e.id); // never collides with existing leaves or earlier steps
+  const start = await balance();
+  const c = checker();
+  await c.step('employee applies 1 day of Casual leave', async () => {
+    await ep.goto('/leaves');
+    await ep.locator('select').selectOption('Casual');
+    await pickDay(ep, 'From Date', day);
+    await expect(field(ep, 'To Date').getByRole('button')).not.toHaveText('Select date');
+    await expect(ep.getByText('1 working day(s)')).toBeVisible();
+    await ep.locator('textarea').fill(reason);
+    await ep.getByRole('button', { name: 'Submit request' }).click();
+    await expectToast(ep, /Leave applied successfully/, 'Leave applied successfully');
+    await expect.poll(async () => (await db.from('leave_requests').select('id').eq('employee_id', e.id).eq('reason', reason)).data?.length ?? 0, { timeout: 15_000 }).toBe(1);
+  });
+  await c.step('manager approves', async () => {
+    await mp.goto('/leaves');
+    const item = mp.getByRole('listitem').filter({ hasText: reason });
+    await expect(item).toBeVisible({ timeout: 20_000 });
+    await item.getByRole('button', { name: 'Approve' }).click();
+    await expectToast(mp, /Leave approved successfully/, 'Leave approved successfully');
+  });
+  await c.step('balance decreased by 1', async () => { await expect.poll(balance, { timeout: 15_000 }).toBe(start - 1); });
+  await c.step('employee cancels from the Leaves page', async () => {
+    await ep.goto('/leaves');
+    const range = await ep.evaluate((k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }, ymd(day));
+    const row = ep.getByRole('row').filter({ hasText: range }).filter({ hasText: 'Approved' });
+    await expect(row).toHaveCount(1, { timeout: 20_000 });
+    ep.once('dialog', (dlg) => { void dlg.accept(); });
+    await row.getByRole('button', { name: 'Cancel' }).click();
+    await expectToast(ep, /Leave cancelled/, 'Leave cancelled');
+    await expect(ep.getByRole('row').filter({ hasText: range }).filter({ hasText: 'Cancelled' })).toHaveCount(1, { timeout: 20_000 });
+  });
+  await c.step('balance restored to the starting value', async () => {
+    await expect.poll(balance, { timeout: 15_000 }).toBe(start);
+    await ep.reload();
+    await expect(ep.locator('select option', { hasText: `Casual (${start} left)` })).toHaveCount(1, { timeout: 15_000 });
+  });
+  c.done();
+});
