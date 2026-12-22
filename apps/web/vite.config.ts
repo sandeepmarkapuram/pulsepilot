@@ -25,18 +25,10 @@ export default defineConfig({
           { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' },
         ],
       },
-      workbox: {
-        skipWaiting: true,
-        clientsClaim: true,
-        cleanupOutdatedCaches: true,
-        // HTML is not precached: navigations/API go network-first so new deploys show immediately.
-        globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'],
-        navigateFallback: null,
-        runtimeCaching: [
-          { urlPattern: ({ request }) => request.mode === 'navigate', handler: 'NetworkFirst', options: { cacheName: 'html', networkTimeoutSeconds: 4 } },
-          { urlPattern: ({ url }) => url.pathname.startsWith('/api') || url.hostname.endsWith('supabase.co'), handler: 'NetworkFirst', options: { cacheName: 'api', networkTimeoutSeconds: 4 } },
-        ],
-      },
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectManifest: { globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'] },
     }),
   ],
   // The repo-root .env holds the shared Supabase credentials.

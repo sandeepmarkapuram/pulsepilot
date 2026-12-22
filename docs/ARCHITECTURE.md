@@ -53,7 +53,7 @@ Versions are the **installed** versions in `apps/web/node_modules` (the `package
 | CI | GitHub Actions (`.github/workflows/smoke.yml`), Node 22, `actions/checkout@v4`, `actions/setup-node@v4`, `actions/upload-artifact@v4`, `ubuntu-latest` | — | — |
 
 Scripts (`apps/web/package.json`): `dev` (Vite, port 5174), `build` (`tsc -b && vite build`), `lint` (`eslint .`), `preview`.
-Repo layout: `apps/web/` (SPA), `supabase/migrations/` (15 SQL files), `supabase/functions/` (2 Edge Functions + `_shared/cors.ts`), `.github/workflows/smoke.yml`.
+Repo layout: `apps/web/` (SPA), `supabase/migrations/` (15 SQL files), `supabase/functions/` (4 Edge Functions + `_shared/cors.ts`), `.github/workflows/smoke.yml`.
 
 ---
 
@@ -246,6 +246,9 @@ An `AFTER UPDATE` trigger on `team_members` writes one row **per changed balance
 |---|---|---|
 | `invite-member` | Creates the auth user (`inviteUserByEmail`), sets a temp password (provided or generated, 12 chars + `#9`), upserts the `team_members` row with `must_reset_password = true`. Returns `{ member, tempPassword, emailSent, status }`. | Validates the caller's JWT; caller must be an Admin-tier, active member. Role must be one of `hr_admin, hr_manager, recruiter, admin, manager, employee, team_lead`. Rejects duplicate email (409). Rolls back the auth user if the profile upsert fails. Service-role client. |
 | `complete-password-reset` | Sets a new password (min 8 chars) via `auth.admin.updateUserById` and clears `must_reset_password`. Shared with RecruPilot. | Validates the caller's JWT; acts only on that user. |
+| `send-push` | Web Push delivery. Target of a Database Webhook on `INSERT` into `public.notifications`; looks up the recipient's `push_subscriptions` (`user_id`, `endpoint`, `p256dh`, `auth`), sends `{ title, body, url }` (from `title`, `message`, `link`) via `npm:web-push` (incl. `web.push.apple.com`), deletes subscriptions that return 404/410, logs status codes only. | Deployed `--no-verify-jwt` (webhook caller). Secrets: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`; optional `WEBHOOK_SECRET` checked against the `x-webhook-secret` header. Frontend needs `VITE_VAPID_PUBLIC_KEY`. |
+
+Service worker: `apps/web/src/sw.ts` (vite-plugin-pwa `injectManifest`) handles precache, `push` (shows notification) and `notificationclick` (focus/open URL). On iOS, push only works from a Home Screen PWA after a user tap grants permission.
 
 CORS helper: `_shared/cors.ts`. The Employees page maps tiers to stored roles via `INVITE_ROLE` (Employee→`recruiter`, Manager→`hr_manager`, Admin→`hr_admin`).
 

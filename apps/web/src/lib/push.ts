@@ -26,16 +26,24 @@ function b64ToBytes(s: string) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-/** Save a Web Push subscription (requires VITE_VAPID_PUBLIC_KEY; no-op otherwise). */
+/**
+ * Save a Web Push subscription (requires VITE_VAPID_PUBLIC_KEY; no-op otherwise).
+ * iOS needs a Home Screen (standalone) PWA and permission granted from a user tap (see requestDevicePermission).
+ */
 export async function subscribePush() {
   try {
     const key = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
-    if (!key || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (!key) { console.warn('[push] VITE_VAPID_PUBLIC_KEY not set; skipping subscription'); return; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { console.warn('[push] Push not supported in this browser/mode'); return; }
+    if (Notification.permission !== 'granted') return;
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
     const j = sub.toJSON();
     const { data } = await supabase.auth.getUser();
     if (!data.user || !j.endpoint || !j.keys) return;
-    await supabase.from('push_subscriptions').upsert({ user_id: data.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' });
-  } catch { /* fail silently */ }
+    const { error } = await supabase.from('push_subscriptions').upsert({ user_id: data.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' });
+    if (error) console.error('[push] could not save subscription', error.message);
+  } catch (e) {
+    console.error('[push] subscribe failed', e);
+  }
 }

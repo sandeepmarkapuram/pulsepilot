@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { subscribePush } from '../lib/push';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
 /** Keeps the (iOS Home Screen) PWA fresh: re-checks for a new build on focus and reloads once when one is ready. */
@@ -12,6 +13,7 @@ export default function PwaUpdater() {
       window.addEventListener('pageshow', check);
       setInterval(check, 5 * 60_000);
       check();
+      void subscribePush(); // re-sync an existing subscription (no-op unless permission already granted)
     },
   });
   useEffect(() => {
