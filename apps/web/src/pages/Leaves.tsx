@@ -84,6 +84,17 @@ export default function Leaves() {
     await refreshProfile();
   }
 
+  async function cancel(r: LeaveRequest) {
+    const extra = r.status === 'Approved' ? ' Your leave balance will be restored immediately.' : '';
+    if (!window.confirm(`Cancel your ${label(r.leave_type)} leave (${fmtDate(r.start_date)} → ${fmtDate(r.end_date)})?${extra}`)) return;
+    setError(null);
+    const { error: err } = await supabase.rpc('cancel_leave', { p_leave_id: r.id });
+    if (err) { setError(err.message); toast.error(`Couldn't cancel leave: ${err.message}`); }
+    else toast.success('Leave cancelled');
+    await q.reload();
+    await refreshProfile();
+  }
+
   const isManager = isManagerRole(profile!.role);
   const mine = q.data.filter((r) => r.employee_id === profile!.id);
   const pending = q.data.filter((r) => r.status === 'Pending' && (r.employee_id !== profile!.id));
@@ -136,9 +147,9 @@ export default function Leaves() {
           )}
           <Card title="My requests">
             {q.loading ? <Spinner /> : mine.length === 0 ? <Empty hint="Use the form to apply for time off — your requests will show up here.">You haven't applied for any leave.</Empty> : (
-              <div className="overflow-x-auto"><table className="w-full"><thead><tr><th className={th}>Type</th><th className={th}>Dates</th><th className={th}>Days</th><th className={th}>Status</th></tr></thead>
+              <div className="overflow-x-auto"><table className="w-full"><thead><tr><th className={th}>Type</th><th className={th}>Dates</th><th className={th}>Days</th><th className={th}>Status</th><th className={th}></th></tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {mine.map((r) => <tr key={r.id}><td className={td}>{label(r.leave_type)}</td><td className={td}>{fmtDate(r.start_date)} → {fmtDate(r.end_date)}</td><td className={td}>{r.days_count}</td><td className={td}><Badge tone={statusTone(r.status)}>{r.status}</Badge></td></tr>)}
+                  {mine.map((r) => <tr key={r.id}><td className={td}>{label(r.leave_type)}</td><td className={td}>{fmtDate(r.start_date)} → {fmtDate(r.end_date)}</td><td className={td}>{r.days_count}</td><td className={td}><Badge tone={statusTone(r.status)}>{r.status}</Badge></td><td className={td}>{(r.status === 'Pending' || r.status === 'Approved') && <Button variant="danger" onClick={() => void cancel(r)}>Cancel</Button>}</td></tr>)}
                 </tbody></table></div>
             )}
             <div className="mt-2"><ErrorNote message={q.error} /></div>
