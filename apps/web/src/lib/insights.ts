@@ -62,7 +62,7 @@ export async function compOffInsights(pending: CompOffRequest[], holidays: Holid
 /** RecruPilot crossover: active candidates assigned to employees who are on (or about to be on) leave. Fails silently. */
 const ASSIGNEE_KEYS = ['assigned_to', 'assigned_recruiter_id', 'recruiter_id', 'owner_id', 'created_by'];
 const DONE = /reject|hired|placed|withdraw|drop|closed|declined|archiv/i;
-export async function recruPilotConflicts(leaves: LeaveRequest[]): Promise<{ employee_id: string; candidates: number }[]> {
+export async function recruPilotConflicts(leaves: Pick<LeaveRequest, 'employee_id' | 'status' | 'end_date'>[]): Promise<{ employee_id: string; candidates: number }[]> {
   try {
     const upcoming = leaves.filter((l) => (l.status === 'Approved' || l.status === 'Pending') && l.end_date >= todayYmd());
     if (!upcoming.length) return [];

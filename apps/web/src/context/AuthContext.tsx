@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { Session } from '@supabase/supabase-js';
 import { supabase, invokeFn } from '../lib/supabase';
 import { tierOf } from '../lib/roles';
+import { setOrgTz } from '../lib/dates';
 import type { Profile, Tier } from '../lib/types';
 
 interface AuthState {
@@ -47,8 +48,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut();
       return;
     }
-    const { data: org } = await supabase.from('organizations').select('name').eq('id', p.organization_id).maybeSingle();
+    const { data: org } = await supabase.from('organizations').select('name, timezone').eq('id', p.organization_id).maybeSingle();
     setOrgName(String(org?.name ?? ''));
+    setOrgTz(org?.timezone as string | null | undefined);
     setAccessError(null);
     setProfile(p);
   }, []);

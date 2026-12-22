@@ -20,8 +20,11 @@ export default function DailyDigest({ total }: { total: number }) {
   useEffect(() => {
     let off = false;
     void (async () => {
-      const r = await supabase.from('leave_requests').select('*').in('status', ['Approved', 'Pending']).gte('end_date', todayYmd()).neq('employee_id', profile!.id);
-      if (!off && !r.error) setAlerts(await recruPilotConflicts((r.data ?? []) as LeaveRequest[]));
+      // Colleague leave comes from the reason-free RPC, never straight from leave_requests.
+      const r = await supabase.rpc('team_leaves_between', { p_from: todayYmd(), p_to: '2099-12-31' });
+      if (off || r.error) return;
+      const rows = ((r.data ?? []) as Pick<LeaveRequest, 'employee_id' | 'status' | 'end_date'>[]).filter((x) => x.employee_id !== profile!.id);
+      setAlerts(await recruPilotConflicts(rows));
     })();
     return () => { off = true; };
   }, [profile]);

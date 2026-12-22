@@ -1,10 +1,17 @@
 const pad = (n: number) => String(n).padStart(2, '0');
 /** Local-time YYYY-MM-DD. */
 export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-/** Organization time zone (matches organizations.timezone default). Work dates are always computed in this zone, never UTC. */
-export const ORG_TZ = 'Asia/Kolkata';
-/** Today's YYYY-MM-DD in the org time zone (en-CA formats as ISO date). */
-export const todayYmd = (tz: string = ORG_TZ, now: Date = new Date()) =>
+export const DEFAULT_ORG_TZ = 'Asia/Kolkata';
+let orgTz = DEFAULT_ORG_TZ;
+/** Set from organizations.timezone after login; null/empty/invalid falls back to Asia/Kolkata. */
+export function setOrgTz(tz: string | null | undefined) {
+  const t = tz?.trim();
+  try { if (t) { new Intl.DateTimeFormat('en-CA', { timeZone: t }); orgTz = t; return; } } catch { /* invalid zone */ }
+  orgTz = DEFAULT_ORG_TZ;
+}
+export const getOrgTz = () => orgTz;
+/** Today's YYYY-MM-DD in the org time zone (en-CA formats as ISO date). Work dates are never computed in UTC. */
+export const todayYmd = (tz: string = orgTz, now: Date = new Date()) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 export const parseYmd = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const fmtDate = (s: string, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) =>
