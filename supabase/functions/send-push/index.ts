@@ -6,6 +6,13 @@ import { corsHeaders, json } from '../_shared/cors.ts';
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (+ built-in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).
 // Deploy with --no-verify-jwt; protect with the optional WEBHOOK_SECRET header check below.
 
+// notification.type -> notification_preferences column.
+const PUSH_PREF_COLUMN: Record<string, string> = {
+  leave_request: 'leave_requests_push',
+  regularization: 'attendance_regularization_push',
+  announcement: 'announcements_push',
+};
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -23,13 +30,21 @@ Deno.serve(async (req) => {
     if (payload?.type !== 'INSERT' || payload?.table !== 'notifications' || !payload?.record?.user_id) {
       return json({ skipped: true });
     }
-    const rec = payload.record as { user_id: string; title?: string; message?: string; link?: string };
+    const rec = payload.record as { user_id: string; title?: string; message?: string; link?: string; type?: string | null; entity_id?: string | null };
 
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+    // Respect the recipient's push preference for this event type (no row / unknown type => enabled).
+    const prefCol = PUSH_PREF_COLUMN[rec.type ?? ''];
+    if (prefCol) {
+      const { data: pref, error: prefErr } = await db.from('notification_preferences').select(prefCol).eq('user_id', rec.user_id).maybeSingle();
+      if (prefErr) console.error('[send-push] preference lookup failed, sending anyway', prefErr.message);
+      else if (pref && (pref as Record<string, boolean>)[prefCol] === false) return json({ skipped: true, reason: 'push disabled by user preference' });
+    }
     const { data: subs, error } = await db.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', rec.user_id);
     if (error) throw error;
 
-    const body = JSON.stringify({ title: rec.title || 'PulsePilot', body: rec.message ?? '', url: rec.link || '/' });
+    const body = JSON.stringify({ title: rec.title || 'PulsePilot', body: rec.message ?? '', type: rec.type ?? null, entity_id: rec.entity_id ?? null, link: rec.link || '/', url: rec.link || '/' });
     let sent = 0, removed = 0, failed = 0;
     await Promise.all((subs ?? []).map(async (s) => {
       let host = 'unknown';

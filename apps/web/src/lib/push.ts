@@ -47,3 +47,34 @@ export async function subscribePush() {
     console.error('[push] subscribe failed', e);
   }
 }
+
+/** Friendly device label derived from the push endpoint host. */
+export function deviceLabel(endpoint: string): string {
+  let host: string;
+  try { host = new URL(endpoint).host; } catch { return 'Unknown device'; }
+  if (host.includes('push.apple.com')) return 'Apple (Safari / iPhone)';
+  if (host.includes('fcm.googleapis.com') || host.includes('googleapis.com')) return 'Chrome / Android';
+  if (host.includes('mozilla.com')) return 'Firefox';
+  if (host.includes('notify.windows.com')) return 'Microsoft Edge / Windows';
+  return host || 'Unknown device';
+}
+
+/** Endpoint of this browser's current subscription, if any. */
+export async function currentEndpoint(): Promise<string | null> {
+  try {
+    if (!('serviceWorker' in navigator)) return null;
+    const reg = await navigator.serviceWorker.getRegistration();
+    return (await reg?.pushManager.getSubscription())?.endpoint ?? null;
+  } catch { return null; }
+}
+
+/** Revoke a registered device; if it is this browser, also drop the local push subscription. */
+export async function removeDevice(id: string, endpoint: string) {
+  const { error } = await supabase.from('push_subscriptions').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub && sub.endpoint === endpoint) await sub.unsubscribe();
+  } catch { /* best effort */ }
+}

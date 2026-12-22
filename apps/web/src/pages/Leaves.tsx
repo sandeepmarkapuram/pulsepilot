@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
@@ -95,6 +96,28 @@ export default function Leaves() {
     await refreshProfile();
   }
 
+  // Deep link from a push/bell notification: /leaves?leave=<id>[&action=approve|reject]. Never decides without confirmation.
+  const [params, setParams] = useSearchParams();
+  const focusId = params.get('leave');
+  const focusAction = params.get('action');
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusId || q.loading || handled.current === focusId + focusAction) return;
+    handled.current = focusId + focusAction;
+    const clear = () => setParams((p) => { p.delete('action'); return p; }, { replace: true });
+    const r = q.data.find((x) => x.id === focusId);
+    document.getElementById(`leave-${focusId}`)?.scrollIntoView({ block: 'center' });
+    if (!focusAction) return;
+    clear();
+    if (!r) { toast.error('That leave request is no longer available.'); return; }
+    if (r.status !== 'Pending') { toast.error(`That request was already ${r.status.toLowerCase()}.`); return; }
+    if (focusAction !== 'approve' && focusAction !== 'reject') return;
+    const approve = focusAction === 'approve';
+    // Deferred so the blocking confirm runs after the page has painted.
+    setTimeout(() => { if (window.confirm(`${approve ? 'Approve' : 'Reject'} ${name(r.employee_id)}'s ${label(r.leave_type)} leave (${fmtDate(r.start_date)} → ${fmtDate(r.end_date)})?`)) void decide(r.id, approve); }, 300);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, focusAction, q.loading]);
+
   const isManager = isApproverRole(profile!.role);
   const mine = q.data.filter((r) => r.employee_id === profile!.id);
   const pending = q.data.filter((r) => r.status === 'Pending' && (r.employee_id !== profile!.id));
@@ -132,7 +155,7 @@ export default function Leaves() {
               {pending.length === 0 ? <Empty hint="New requests from your team will appear here.">Nothing waiting for approval.</Empty> : (
                 <ul className="divide-y divide-slate-200 dark:divide-slate-800">
                   {pending.map((r) => (
-                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <li key={r.id} id={`leave-${r.id}`} className={`flex flex-wrap items-center justify-between gap-3 py-3${focusId === r.id ? ' rounded-lg bg-indigo-50 px-2 dark:bg-indigo-950/40' : ''}`}>
                       <div className="text-sm">
                         <div className="font-semibold">{name(r.employee_id)} · {label(r.leave_type)} · {r.days_count}d</div>
                         <div className="text-slate-600 dark:text-slate-400">{fmtDate(r.start_date)} → {fmtDate(r.end_date)}{r.reason && ` · ${r.reason}`}</div>

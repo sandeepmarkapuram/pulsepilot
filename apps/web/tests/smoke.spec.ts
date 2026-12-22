@@ -679,3 +679,64 @@ test('25. Employee: Cancel Approved Leave & Verify Balance Restored', async ({ b
   });
   c.done();
 });
+
+test('26. Leave Request → Typed Manager Notification (deep link)', async () => {
+  const leave = await ensureLeave();
+  expect(managerId, `manager ${env.MGR_EMAIL} not found`).toBeTruthy();
+  const e = state.original;
+  const expectedIds: string[] = e.reporting_manager_id ? [e.reporting_manager_id] : ((await db.from('team_members').select('id').eq('organization_id', e.organization_id).eq('is_active', true).in('role', ['manager', 'hr_manager', 'team_lead'])).data ?? []).map((m) => m.id);
+  test.skip(!expectedIds.includes(managerId!), 'test manager is not an approver for the test employee');
+  const { data, error } = await db.from('notifications').select('id,type,entity_id,link').eq('user_id', managerId!).eq('entity_id', leave.id);
+  expect(error?.message).toBeUndefined();
+  expect(data?.length, 'DB: no notification row for this leave request addressed to the manager').toBeGreaterThan(0);
+  expect(data![0].type).toBe('leave_request');
+  expect(data![0].link).toBe(`/leaves?leave=${leave.id}`);
+});
+
+test('27. RLS: push_subscriptions & notification_preferences are private per user', async () => {
+  const anon = process.env.SUPABASE_ANON_KEY;
+  test.skip(!anon, 'SUPABASE_ANON_KEY not set');
+  expect(managerId).toBeTruthy();
+  const endpoint = `https://smoke.invalid/${state.runId}`;
+  const asEmployee = createClient(env.SUPABASE_URL, anon!, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { error: authErr } = await asEmployee.auth.signInWithPassword({ email: env.EMP_EMAIL, password: env.EMP_PASSWORD });
+  expect(authErr?.message).toBeUndefined();
+  try {
+    // Seed rows that belong to the MANAGER (service role), then try to read/modify them as the employee.
+    expect((await db.from('push_subscriptions').insert({ user_id: managerId, endpoint, p256dh: 'x', auth: 'x' })).error?.message).toBeUndefined();
+    expect((await db.from('notification_preferences').upsert({ user_id: managerId, announcements_push: true })).error?.message).toBeUndefined();
+
+    const subs = await asEmployee.from('push_subscriptions').select('id').eq('endpoint', endpoint);
+    expect(subs.data ?? [], "employee can read another user's push subscription").toHaveLength(0);
+    const prefs = await asEmployee.from('notification_preferences').select('user_id').eq('user_id', managerId!);
+    expect(prefs.data ?? [], "employee can read another user's preferences").toHaveLength(0);
+
+    await asEmployee.from('push_subscriptions').update({ p256dh: 'hacked' }).eq('endpoint', endpoint);
+    await asEmployee.from('push_subscriptions').delete().eq('endpoint', endpoint);
+    await asEmployee.from('notification_preferences').update({ announcements_push: false }).eq('user_id', managerId!);
+    const forged = await asEmployee.from('push_subscriptions').insert({ user_id: managerId, endpoint: `${endpoint}/forged`, p256dh: 'x', auth: 'x' });
+    expect(forged.error, "employee inserted a subscription for another user").not.toBeNull();
+
+    const { data: sub } = await db.from('push_subscriptions').select('p256dh').eq('endpoint', endpoint).maybeSingle();
+    expect(sub?.p256dh, 'subscription was modified or deleted by another user').toBe('x');
+    const { data: pref } = await db.from('notification_preferences').select('announcements_push').eq('user_id', managerId!).maybeSingle();
+    expect(pref?.announcements_push, 'preferences were modified by another user').toBe(true);
+  } finally {
+    await db.from('push_subscriptions').delete().like('endpoint', `${endpoint}%`);
+    await db.from('notification_preferences').delete().eq('user_id', managerId!);
+    await asEmployee.auth.signOut();
+  }
+});
+
+test('28. Settings: Notification Preferences & Registered Devices render', async ({ browser }) => {
+  const { ep } = await getSessions(browser);
+  await ep.goto('/profile');
+  await expect(ep.getByText('Notification Preferences', { exact: true })).toBeVisible({ timeout: 20_000 });
+  const prefs = ep.getByRole('table', { name: 'Notification preferences' });
+  for (const ev of ['Leave requests', 'Attendance regularization', 'Announcements']) {
+    await expect(prefs.getByRole('checkbox', { name: `${ev} push` })).toBeVisible();
+    await expect(prefs.getByRole('checkbox', { name: `${ev} in-app` })).toBeVisible();
+  }
+  await expect(ep.getByText('Registered Devices', { exact: true })).toBeVisible();
+  await expect(ep.getByRole('list', { name: 'Registered devices' }).or(ep.getByText('No devices registered.'))).toBeVisible();
+});
