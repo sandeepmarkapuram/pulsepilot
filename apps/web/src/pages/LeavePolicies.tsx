@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
@@ -15,6 +15,25 @@ interface Policy {
 interface RolloverResult { from_year: number; to_year: number; employees: number; carried_forward: number; expired: number; by_type: Record<string, { carried: number; expired: number }> }
 
 const ORDER = ['casual', 'sick', 'earned', 'maternity', 'paternity', 'bereavement'];
+
+function ConfirmModal({ title, busy, onClose, children }: { title: string; busy: boolean; onClose: () => void; children: ReactNode }) {
+  const titleId = useId();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={busy ? undefined : onClose}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} onClick={(e) => e.stopPropagation()} className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+        <h2 id={titleId} className="mb-3 text-lg font-bold">{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export default function LeavePolicies() {
   const { isAdmin, profile } = useAuth();
@@ -54,6 +73,9 @@ export default function LeavePolicies() {
     }
     return true;
   }
+
+  const openConfirm = (which: 'apply' | 'rollover') => { setError(null); setConfirm(which); };
+  const closeConfirm = () => { setError(null); setConfirm(null); };
 
   async function saveAndApply() {
     setBusy(true); setError(null);
@@ -98,25 +120,26 @@ export default function LeavePolicies() {
             </p>
           </Card>
         ))}
-        <ErrorNote message={error} />
         <div className="flex flex-wrap gap-3">
-          <Button disabled={busy || invalid} onClick={() => setConfirm('apply')}>Save &amp; Apply Globally</Button>
-          <Button variant="ghost" disabled={busy} onClick={() => setConfirm('rollover')}>Run Year-End Rollover</Button>
+          <Button disabled={busy || invalid} onClick={() => openConfirm('apply')}>Save &amp; Apply Globally</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => openConfirm('rollover')}>Run Year-End Rollover</Button>
         </div>
 
         {confirm === 'apply' && (
-          <Card title="Confirm: apply policy globally">
+          <ConfirmModal title="Confirm: apply policy globally" busy={busy} onClose={closeConfirm}>
             <p className="text-sm">This saves the policy and recalculates <b>{year}</b> balances for <b>{activeCount}</b> active employees. Used days and carried-forward days are preserved.</p>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Pro-rata: the joining month counts in full, rounded to 0.5 day. Joining in July → 6/12 of the annual quota; joining before 1 Jan → full quota.</p>
-            <div className="mt-3 flex gap-2"><Button disabled={busy} onClick={() => void saveAndApply()}>{busy ? 'Applying…' : 'Confirm'}</Button><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button></div>
-          </Card>
+            <div className="mt-3"><ErrorNote message={error} /></div>
+            <div className="mt-3 flex justify-end gap-2"><Button variant="ghost" autoFocus disabled={busy} onClick={closeConfirm}>Cancel</Button><Button disabled={busy} onClick={() => void saveAndApply()}>{busy ? 'Applying…' : 'Confirm'}</Button></div>
+          </ConfirmModal>
         )}
         {confirm === 'rollover' && (
-          <Card title={`Confirm: roll over ${year} → ${year + 1}`}>
+          <ConfirmModal title={`Confirm: roll over ${year} → ${year + 1}`} busy={busy} onClose={closeConfirm}>
             <p className="text-sm">Closes {year} for <b>{activeCount}</b> active employees. Leave types that don't allow carry-forward expire entirely; others carry up to their cap and the excess expires. Balances switch to {year + 1}. Safe to re-run.</p>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Unsaved policy edits above are not applied by the rollover — save them first.</p>
-            <div className="mt-3 flex gap-2"><Button variant="danger" disabled={busy} onClick={() => void rollover()}>{busy ? 'Running…' : `Roll over to ${year + 1}`}</Button><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button></div>
-          </Card>
+            <div className="mt-3"><ErrorNote message={error} /></div>
+            <div className="mt-3 flex justify-end gap-2"><Button variant="ghost" autoFocus disabled={busy} onClick={closeConfirm}>Cancel</Button><Button variant="danger" disabled={busy} onClick={() => void rollover()}>{busy ? 'Running…' : `Roll over to ${year + 1}`}</Button></div>
+          </ConfirmModal>
         )}
         {summary && (
           <Card title={`Rollover summary ${summary.from_year} → ${summary.to_year}`}>
