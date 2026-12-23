@@ -14,7 +14,7 @@ interface Policy {
 }
 interface RolloverResult { from_year: number; to_year: number; employees: number; carried_forward: number; expired: number; by_type: Record<string, { carried: number; expired: number }> }
 
-const ORDER = ['casual', 'sick', 'earned'];
+const ORDER = ['casual', 'sick', 'earned', 'maternity', 'paternity', 'bereavement'];
 
 export default function LeavePolicies() {
   const { isAdmin, profile } = useAuth();

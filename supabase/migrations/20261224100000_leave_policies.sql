@@ -7,6 +7,7 @@
 --     "used" is derived from Approved leave_requests whose start_date falls in the year, so re-running
 --     apply / rollover never wipes used days and always agrees with approvals and cancellations.
 --   * Live balance = GREATEST(0, allocated + carried_forward - used) for the member's LATEST ledger year.
+--   * maternity/paternity/bereavement live only in leave_year_balances (no team_members column).
 --   * comp_off and unpaid are not policy-driven (comp-off is earned via requests; unpaid has no quota).
 --
 -- Idempotent: safe to re-run.
@@ -15,7 +16,7 @@
 create table if not exists public.leave_policies (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
-  leave_type text not null check (leave_type in ('casual','sick','earned')),
+  leave_type text not null check (leave_type in ('casual','sick','earned','maternity','paternity','bereavement')),
   label text not null,
   annual_quota numeric not null default 0 check (annual_quota >= 0),
   prorate_on_join boolean not null default true,
@@ -28,14 +29,18 @@ create table if not exists public.leave_policies (
   unique (organization_id, leave_type)
 );
 
--- Seeds the three policies for an org using the quotas previously hardcoded as team_members column defaults
+-- Seeds the six policies for an org using the quotas previously hardcoded as team_members column defaults
 -- (casual 12, sick 6, earned 15). Casual/Sick lapse fully; Earned carries up to 10 days.
 create or replace function public._ensure_leave_policies(p_org uuid) returns void
 language sql security definer set search_path = public as $$
-  insert into leave_policies (organization_id, leave_type, label, annual_quota, carry_forward_allowed, max_carry_forward)
-  values (p_org, 'casual', 'Casual Leave', 12, false, 0),
-         (p_org, 'sick',   'Sick Leave',    6, false, 0),
-         (p_org, 'earned', 'Earned Leave', 15, true, 10)
+  insert into leave_policies (organization_id, leave_type, label, annual_quota, prorate_on_join, carry_forward_allowed, max_carry_forward)
+  values (p_org, 'casual', 'Casual Leave', 12, true, false, 0),
+         (p_org, 'sick',   'Sick Leave',    6, true, false, 0),
+         (p_org, 'earned', 'Earned Leave', 15, true, true, 10),
+         -- event-based leaves: fixed per-year entitlement, no pro-rata, no carry-forward (admin-editable)
+         (p_org, 'maternity',   'Maternity Leave',   182, false, false, 0),
+         (p_org, 'paternity',   'Paternity Leave',    15, false, false, 0),
+         (p_org, 'bereavement', 'Bereavement Leave',   5, false, false, 0)
   on conflict (organization_id, leave_type) do nothing;
 $$;
 
@@ -65,7 +70,7 @@ create table if not exists public.leave_year_balances (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
   team_member_id uuid not null references public.team_members(id) on delete cascade,
-  leave_type text not null check (leave_type in ('casual','sick','earned')),
+  leave_type text not null check (leave_type in ('casual','sick','earned','maternity','paternity','bereavement')),
   year int not null,
   allocated numeric not null default 0,
   carried_forward numeric not null default 0,   -- brought IN from year-1
