@@ -9,7 +9,7 @@ import { fmtDate, fmtHours, fmtTime, parseYmd, ymd } from '../lib/dates';
 import RegularizeModal from '../components/RegularizeModal';
 import RegularizationApprovals from '../components/RegularizationApprovals';
 import ExportCsv from '../components/ExportCsv';
-import { isManagerRole, isAdminRole } from '../lib/roles';
+import { isApproverRole } from '../lib/roles';
 import type { Attendance, RegularizationRequest } from '../lib/types';
 
 export default function AttendancePage() {
@@ -35,24 +35,30 @@ export default function AttendancePage() {
     <>
       <PageHeader title="Attendance" subtitle="Check in, check out and review your month." />
       <div className="space-y-6">
-        <CheckInCard onChange={() => void q.reload()} />
-        <Card title={month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-          action={<div className="flex gap-2"><Button variant="ghost" onClick={() => shift(-1)}>‹ Prev</Button><Button variant="ghost" onClick={() => shift(1)}>Next ›</Button></div>}>
-          <ErrorNote message={q.error} />
-          <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-            {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="py-1 font-semibold text-slate-500">{d}</div>)}
-            {cells.map((day, i) => {
-              if (day === null) return <div key={`b${i}`} />;
-              const key = ymd(new Date(month.getFullYear(), month.getMonth(), day));
-              const a = byDate.get(key);
-              const tone = a ? (a.status === 'Present' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : a.status === 'Half Day' ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200' : 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200') : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400';
-              return <div key={key} title={a ? `${a.status} · ${fmtHours(a.total_hours)}` : 'No record'} className={`rounded-lg py-2 font-medium ${tone}`}>{day}</div>;
-            })}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <CheckInCard onChange={() => void q.reload()} />
+          <Card title={month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+            action={<div className="flex gap-2"><Button variant="ghost" onClick={() => shift(-1)}>‹ Prev</Button><Button variant="ghost" onClick={() => shift(1)}>Next ›</Button></div>}>
+            <ErrorNote message={q.error} />
+            <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="py-1 font-semibold text-slate-500">{d}</div>)}
+              {cells.map((day, i) => {
+                if (day === null) return <div key={`b${i}`} />;
+                const key = ymd(new Date(month.getFullYear(), month.getMonth(), day));
+                const a = byDate.get(key);
+                const tone = a ? (a.status === 'Present' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : a.status === 'Half Day' ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200' : 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200') : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400';
+                return <div key={key} title={a ? `${a.status} · ${fmtHours(a.total_hours)}` : 'No record'} className={`rounded-lg py-2 font-medium ${tone}`}>{day}</div>;
+              })}
+            </div>
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">{q.data.length} days recorded · {total.toFixed(1)} hours this month</p>
+          </Card>
+        </div>
+        {isApproverRole(profile?.role) && (
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+            <ExportCsv />
+            <RegularizationApprovals />
           </div>
-          <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">{q.data.length} days recorded · {total.toFixed(1)} hours this month</p>
-        </Card>
-        {(isManagerRole(profile?.role) || isAdminRole(profile?.role)) && <ExportCsv />}
-        <RegularizationApprovals />
+        )}
         <Card title="Daily log" action={<Button variant="ghost" onClick={() => setModal({})}>Regularize a Missed Day</Button>}>
           {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty hint="Use the Check in button above to log your first day, or regularize a missed day.">No attendance recorded this month.</Empty> : (
             <div className="overflow-x-auto">
