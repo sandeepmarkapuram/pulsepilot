@@ -23,7 +23,7 @@ export interface Profile {
 
 export type Status = 'Pending' | 'Approved' | 'Rejected';
 export type LeaveStatus = Status | 'Cancelled';
-export type LeaveType = 'Casual' | 'Sick' | 'Earned' | 'Comp Off' | 'Unpaid';
+export type LeaveType = 'Casual' | 'Sick' | 'Earned' | 'Comp Off' | 'Unpaid' | 'Maternity' | 'Paternity' | 'Bereavement';
 
 export interface Attendance {
   id: string; employee_id: string; work_date: string;

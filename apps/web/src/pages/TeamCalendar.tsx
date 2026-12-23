@@ -7,7 +7,7 @@ import { fmtDate, parseYmd, todayYmd, ymd } from '../lib/dates';
 import type { Holiday } from '../lib/types';
 
 const COLORS: Record<string, string> = {
-  Casual: 'bg-sky-500', Sick: 'bg-rose-500', Earned: 'bg-emerald-500', 'Comp Off': 'bg-violet-500', Unpaid: 'bg-slate-500',
+  Casual: 'bg-sky-500', Sick: 'bg-rose-500', Earned: 'bg-emerald-500', 'Comp Off': 'bg-violet-500', Unpaid: 'bg-slate-500', Maternity: 'bg-pink-500', Paternity: 'bg-cyan-500', Bereavement: 'bg-stone-500',
 };
 
 export default function TeamCalendar() {

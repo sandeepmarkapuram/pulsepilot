@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import type { Profile } from '../lib/types';
+import { EVENT_TYPES, fetchEventBalances, type EventBalance } from '../lib/leaveLedger';
 
 interface LedgerRow { leave_type: string; year: number; allocated: number; carried_forward: number; expired_days: number }
 
@@ -18,6 +19,7 @@ export default function LeaveBalances({ member }: { member: Profile }) {
       .eq('team_member_id', member.id).in('year', [year - 1, year]);
     return (data ?? []) as LedgerRow[];
   }, [] as LedgerRow[]);
+  const ev = useAsync(() => fetchEventBalances(member.id), [] as EventBalance[]);
   const get = (t: string, y: number) => q.data.find((r) => r.leave_type === t && r.year === y);
 
   return (
@@ -34,6 +36,14 @@ export default function LeaveBalances({ member }: { member: Profile }) {
           </div>
         );
       })}
+      {ev.data.map((b) => (
+        <div key={b.key} className="rounded-lg bg-slate-100 p-3 text-center dark:bg-slate-800">
+          <div className="text-2xl font-bold tabular-nums">{b.remaining}</div>
+          <div className="text-xs font-medium text-slate-600 dark:text-slate-400">{EVENT_TYPES.find((t) => t.key === b.key)?.label}</div>
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">of {b.allocated + b.carried} · {b.used} used</div>
+          {b.expiredPrev > 0 && <div className="text-[11px] text-rose-600 dark:text-rose-400">{b.expiredPrev} expired in {year - 1}</div>}
+        </div>
+      ))}
       <div className="rounded-lg bg-slate-100 p-3 text-center dark:bg-slate-800">
         <div className="text-2xl font-bold tabular-nums">{Number(member.comp_off_balance ?? 0)}</div>
         <div className="text-xs font-medium text-slate-600 dark:text-slate-400">Comp-Off</div>

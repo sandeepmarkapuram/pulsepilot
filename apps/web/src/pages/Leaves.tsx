@@ -17,6 +17,7 @@ import { useAiBrief } from '../lib/useAiBrief';
 import { findLeaveOverlap, bookedDates } from '../lib/leaveOverlap';
 import LeaveBalances from '../components/LeaveBalances';
 import { leaveInsights } from '../lib/insights';
+import { fetchEventBalances, type EventBalance } from '../lib/leaveLedger';
 
 const TYPES: { value: LeaveType; label: string; balance?: 'casual_leave_balance' | 'sick_leave_balance' | 'earned_leave_balance' | 'comp_off_balance' }[] = [
   { value: 'Casual', label: 'Casual', balance: 'casual_leave_balance' },
@@ -24,7 +25,11 @@ const TYPES: { value: LeaveType; label: string; balance?: 'casual_leave_balance'
   { value: 'Earned', label: 'Earned', balance: 'earned_leave_balance' },
   { value: 'Comp Off', label: 'Comp Off', balance: 'comp_off_balance' },
   { value: 'Unpaid', label: 'Unpaid' },
+  { value: 'Maternity', label: 'Maternity Leave' },
+  { value: 'Paternity', label: 'Paternity Leave' },
+  { value: 'Bereavement', label: 'Bereavement Leave' },
 ];
+const EVENT_VALUES = ['Maternity', 'Paternity', 'Bereavement'];
 const label = (t: string) => TYPES.find((x) => x.value === t)?.label ?? t;
 
 export default function Leaves() {
@@ -32,6 +37,9 @@ export default function Leaves() {
   const toast = useToast();
   const { name } = useMembers();
   const q = useAsync(async () => unwrap(await supabase.from('leave_requests').select('*').order('created_at', { ascending: false }), [] as LeaveRequest[]), [] as LeaveRequest[]);
+  const ev = useAsync(() => fetchEventBalances(profile!.id), [] as EventBalance[]);
+  const evLeft = (v: string) => ev.data.find((b) => b.key === v.toLowerCase())?.remaining;
+  const visibleTypes = TYPES.filter((t) => !EVENT_VALUES.includes(t.value) || ev.data.some((b) => b.key === t.value.toLowerCase()));
   const [type, setType] = useState<LeaveType>('Casual');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
@@ -52,7 +60,7 @@ export default function Leaves() {
   }
   const booked = bookedDates(q.data.filter((r) => r.employee_id === profile!.id));
   const meta = TYPES.find((t) => t.value === type)!;
-  const available = meta.balance ? Number(profile![meta.balance]) : null;
+  const available = meta.balance ? Number(profile![meta.balance]) : EVENT_VALUES.includes(type) ? (evLeft(type) ?? 0) : null;
 
   async function apply(e: FormEvent) {
     e.preventDefault();
@@ -83,7 +91,7 @@ export default function Leaves() {
     if (err) { setError(err.message); toast.error(`Couldn't update the request: ${err.message}`); }
     else toast.success(`Leave ${approve ? 'approved' : 'rejected'} successfully`);
     await q.reload();
-    await refreshProfile();
+    await refreshProfile(); await ev.reload();
   }
 
   async function cancel(r: LeaveRequest) {
@@ -94,7 +102,7 @@ export default function Leaves() {
     if (err) { setError(err.message); toast.error(`Couldn't cancel leave: ${err.message}`); }
     else toast.success('Leave cancelled');
     await q.reload();
-    await refreshProfile();
+    await refreshProfile(); await ev.reload();
   }
 
   // Deep link from a push/bell notification: /leaves?leave=<id>[&action=approve|reject]. Never decides without confirmation.
@@ -135,7 +143,7 @@ export default function Leaves() {
           <form onSubmit={apply} className="space-y-3">
             <Field label="Leave type">
               <select className={inputCls} value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
-                {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}{t.balance ? ` (${Number(profile![t.balance])} left)` : ''}</option>)}
+                {visibleTypes.map((t) => <option key={t.value} value={t.value}>{t.label}{t.balance ? ` (${Number(profile![t.balance])} left)` : evLeft(t.value) !== undefined ? ` (${evLeft(t.value)} left)` : ''}</option>)}
               </select>
             </Field>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
