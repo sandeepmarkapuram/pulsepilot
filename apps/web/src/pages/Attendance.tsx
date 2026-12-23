@@ -30,13 +30,30 @@ export default function AttendancePage() {
   const cells = [...Array(lead).fill(null), ...Array.from({ length: daysIn }, (_, i) => i + 1)];
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
   const total = q.data.reduce((s, a) => s + (a.total_hours ?? 0), 0);
+  const approver = isApproverRole(profile?.role);
 
   return (
     <>
       <PageHeader title="Attendance" subtitle="Check in, check out and review your month." />
       <div className="space-y-6">
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-          <CheckInCard onChange={() => void q.reload()} />
+        <Card title="Daily log" action={<Button variant="ghost" onClick={() => setModal({})}>Regularize a Missed Day</Button>}>
+          {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty hint="Use the Check in button below to log your first day, or regularize a missed day.">No attendance recorded this month.</Empty> : (
+            <div className="overflow-x-auto">
+              <table className="w-full"><thead><tr><th className={th}>Date</th><th className={th}>Check in</th><th className={th}>Check out</th><th className={th}>Total hours</th><th className={th}>Status</th><th className={th}>Regularization</th></tr></thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {q.data.map((a) => (
+                    <tr key={a.id}><td className={td}>{fmtDate(a.work_date, { weekday: 'short', day: 'numeric', month: 'short' })}</td><td className={td}>{fmtTime(a.check_in_at)}</td><td className={td}>{fmtTime(a.check_out_at)}</td><td className={td}>{fmtHours(a.total_hours)}</td><td className={td}><Badge tone={statusTone(a.status)}>{a.status}</Badge></td>
+                      <td className={td}>{pendingDates.has(a.work_date) ? <Badge tone="amber">Pending Regularization</Badge> : <Button variant="ghost" onClick={() => setModal({ log: a })}>Regularize</Button>}</td></tr>
+                  ))}
+                </tbody></table>
+            </div>
+          )}
+        </Card>
+        <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
+          <div className="flex flex-col gap-6 [&>:last-child]:flex-1">
+            <CheckInCard onChange={() => void q.reload()} />
+            {approver && <ExportCsv />}
+          </div>
           <Card title={month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
             action={<div className="flex gap-2"><Button variant="ghost" onClick={() => shift(-1)}>‹ Prev</Button><Button variant="ghost" onClick={() => shift(1)}>Next ›</Button></div>}>
             <ErrorNote message={q.error} />
@@ -53,31 +70,21 @@ export default function AttendancePage() {
             <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">{q.data.length} days recorded · {total.toFixed(1)} hours this month</p>
           </Card>
         </div>
-        {isApproverRole(profile?.role) && (
+        {(approver || regs.data.length > 0) && (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-            <ExportCsv />
-            <RegularizationApprovals />
-          </div>
-        )}
-        <Card title="Daily log" action={<Button variant="ghost" onClick={() => setModal({})}>Regularize a Missed Day</Button>}>
-          {q.loading ? <Spinner /> : q.data.length === 0 ? <Empty hint="Use the Check in button above to log your first day, or regularize a missed day.">No attendance recorded this month.</Empty> : (
-            <div className="overflow-x-auto">
-              <table className="w-full"><thead><tr><th className={th}>Date</th><th className={th}>Check in</th><th className={th}>Check out</th><th className={th}>Total hours</th><th className={th}>Status</th><th className={th}>Regularization</th></tr></thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {q.data.map((a) => (
-                    <tr key={a.id}><td className={td}>{fmtDate(a.work_date, { weekday: 'short', day: 'numeric', month: 'short' })}</td><td className={td}>{fmtTime(a.check_in_at)}</td><td className={td}>{fmtTime(a.check_out_at)}</td><td className={td}>{fmtHours(a.total_hours)}</td><td className={td}><Badge tone={statusTone(a.status)}>{a.status}</Badge></td>
-                      <td className={td}>{pendingDates.has(a.work_date) ? <Badge tone="amber">Pending Regularization</Badge> : <Button variant="ghost" onClick={() => setModal({ log: a })}>Regularize</Button>}</td></tr>
-                  ))}
-                </tbody></table>
-            </div>
+          {regs.data.length > 0 && (
+            <Card title="My regularization requests" className={approver ? '' : 'lg:col-span-2'}>
+              <ul className="space-y-1 text-sm">{regs.data.slice(0, 10).map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2"><span>{fmtDate(r.work_date)} · {fmtTime(r.requested_check_in_at)} → {fmtTime(r.requested_check_out_at)}{r.reviewer_notes && ` · “${r.reviewer_notes}”`}</span><Badge tone={statusTone(r.status)}>{r.status}</Badge></li>
+              ))}</ul>
+            </Card>
           )}
-        </Card>
-        {regs.data.length > 0 && (
-          <Card title="My regularization requests">
-            <ul className="space-y-1 text-sm">{regs.data.slice(0, 10).map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-2"><span>{fmtDate(r.work_date)} · {fmtTime(r.requested_check_in_at)} → {fmtTime(r.requested_check_out_at)}{r.reviewer_notes && ` · “${r.reviewer_notes}”`}</span><Badge tone={statusTone(r.status)}>{r.status}</Badge></li>
-            ))}</ul>
-          </Card>
+            {approver && (
+              <div className={regs.data.length > 0 ? '' : 'lg:col-span-2'}>
+                <RegularizationApprovals />
+              </div>
+            )}
+          </div>
         )}
       </div>
       {modal && <RegularizeModal log={modal.log} onClose={() => setModal(null)} onSaved={() => { setModal(null); void regs.reload(); }} />}
