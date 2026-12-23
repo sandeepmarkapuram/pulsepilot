@@ -14,6 +14,7 @@ const ICONS: Record<string, string> = {
   '/holidays': 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   '/appreciations': 'M12 21s-8-4.9-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.1-8 11-8 11Z',
   '/employees': 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8',
+  '/leave-policies': 'M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4',
   '/profile': 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
   recrupilot: 'M7 17 17 7M8 7h9v9',
 };
@@ -59,7 +60,7 @@ export default function Layout() {
           </div>
         </div>
         <nav className={`flex max-w-full gap-1 overflow-x-auto no-scrollbar px-3 pb-3 md:flex-col md:overflow-x-visible md:pb-0 ${collapsed ? 'md:px-2' : ''}`}>
-          {links.map(([to, label]) => (
+          {[...links, ...(tier === 'admin' ? [['/leave-policies', 'Leave Policies'] as const] : [])].map(([to, label]) => (
             <NavLink key={to} to={to} end={to === '/'} title={label} aria-label={label}
               className={({ isActive }) => `flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${collapsed ? 'md:justify-center' : ''} ${isActive
                 ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200'

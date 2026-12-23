@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import { fmtDate } from '../lib/dates';
 import { TIER_LABEL } from '../lib/roles';
+import LeaveBalances from '../components/LeaveBalances';
 import { DeviceNotifToggle } from '../components/DeviceNotifToggle';
 import NotificationPreferences from '../components/NotificationPreferences';
 import RegisteredDevices from '../components/RegisteredDevices';
@@ -56,14 +57,7 @@ export default function Profile() {
             <Row label="Date of birth">{m.date_of_birth && fmtDate(m.date_of_birth, { day: 'numeric', month: 'long', year: 'numeric' })}</Row>
           </dl>
           <h3 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Leave balances</h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {([['Casual', m.casual_leave_balance], ['Sick', m.sick_leave_balance], ['Earned', m.earned_leave_balance], ['Comp-Off', m.comp_off_balance]] as const).map(([l, v]) => (
-              <div key={l} className="rounded-lg bg-slate-100 p-3 text-center dark:bg-slate-800">
-                <div className="text-2xl font-bold tabular-nums">{Number(v ?? 0)}</div>
-                <div className="text-xs font-medium text-slate-600 dark:text-slate-400">{l}</div>
-              </div>
-            ))}
-          </div>
+          <LeaveBalances member={m} />
         </Card>
         <div className="space-y-6">
           <ContactForm key={m.id + (m.phone ?? '') + (m.location ?? '') + (m.bio ?? '')} m={m} onSaved={async () => { await q.reload(); await refreshProfile(); }} toast={toast} uid={uid} />

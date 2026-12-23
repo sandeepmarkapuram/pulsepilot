@@ -15,6 +15,7 @@ import type { LeaveRequest, LeaveType } from '../lib/types';
 import { BriefBar, InsightChips } from '../components/AiBrief';
 import { useAiBrief } from '../lib/useAiBrief';
 import { findLeaveOverlap, bookedDates } from '../lib/leaveOverlap';
+import LeaveBalances from '../components/LeaveBalances';
 import { leaveInsights } from '../lib/insights';
 
 const TYPES: { value: LeaveType; label: string; balance?: 'casual_leave_balance' | 'sick_leave_balance' | 'earned_leave_balance' | 'comp_off_balance' }[] = [
@@ -128,6 +129,7 @@ export default function Leaves() {
   return (
     <>
       <PageHeader title="Leaves" subtitle="Apply for time off and track approvals." />
+      <Card title="My leave balances" className="mb-6"><LeaveBalances member={profile!} /></Card>
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Apply for leave" className="lg:col-span-1">
           <form onSubmit={apply} className="space-y-3">

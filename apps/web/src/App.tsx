@@ -13,6 +13,7 @@ import Holidays from './pages/Holidays';
 import Appreciations from './pages/Appreciations';
 import Employees from './pages/Employees';
 import TeamCalendar from './pages/TeamCalendar';
+import LeavePolicies from './pages/LeavePolicies';
 import Profile from './pages/Profile';
 
 function NoAccess() {
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="appreciations" element={<Appreciations />} />
         <Route path="profile" element={<Profile />} />
         <Route path="employees" element={<Employees />} />
+        <Route path="leave-policies" element={<LeavePolicies />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
