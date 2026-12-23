@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -25,6 +26,8 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const uid = profile?.id;
 
   const fetchAll = useCallback(async () => {
@@ -68,12 +71,28 @@ export default function NotificationBell() {
     return () => { void supabase.removeChannel(ch); };
   }, [uid, toast, nav]);
 
+  // Popover is portaled to <body> (the sidebar clips/contains fixed children), anchored to the bell's rect.
+  const place = useCallback(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || window.innerWidth < 768) { setPos(null); return; } // mobile: full-width sheet via CSS
+    const w = 320;
+    setPos({ left: Math.max(12, Math.min(r.right + 8, window.innerWidth - w - 12)), top: Math.max(12, Math.min(r.top, window.innerHeight - 200)) });
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    place();
+    const h = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
+    document.addEventListener('keydown', k);
+    window.addEventListener('resize', place);
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); window.removeEventListener('resize', place); };
+  }, [open, place]);
 
   const shown = filter === 'unread' ? items.filter((n) => !n.is_read) : items;
 
@@ -99,8 +118,9 @@ export default function NotificationBell() {
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></svg>
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
       </button>
-      {open && (
-        <div className="fixed left-3 right-3 top-16 z-50 w-auto max-w-none max-h-[75dvh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl md:absolute md:left-0 md:right-auto md:top-full md:mt-2 md:w-80 md:max-w-sm md:max-h-[70vh] dark:border-slate-700 dark:bg-slate-900">
+      {open && createPortal(
+        <div ref={panelRef} style={pos ? { left: pos.left, top: pos.top } : undefined}
+          className="fixed left-3 right-3 top-16 z-[60] max-h-[75dvh] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl md:right-auto md:w-80 md:max-h-[70vh] dark:border-slate-700 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
             <span className="text-sm font-bold">Notifications</span>
             <button onClick={() => void markAll()} disabled={unread === 0} className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-40 dark:text-indigo-400">Mark all as read</button>
@@ -128,7 +148,8 @@ export default function NotificationBell() {
               </li>
             ))}
           </ul>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

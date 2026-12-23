@@ -48,4 +48,4 @@ export type AppreciationKind = 'high_five' | 'teamwork' | 'innovation' | 'custom
 export interface Appreciation {
   id: string; sender_id: string; receiver_id: string; category: string; message: string; created_at: string;
 }
-export type Member = Pick<Profile, 'id' | 'full_name' | 'email' | 'role' | 'designation' | 'is_active' | 'date_of_birth' | 'joining_date'>;
+export type Member = Pick<Profile, 'id' | 'full_name' | 'email' | 'role' | 'designation' | 'is_active' | 'date_of_birth' | 'joining_date'> & { reporting_manager_id?: string | null };

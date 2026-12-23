@@ -2,7 +2,7 @@ import { supabase } from './supabase';
 import { unwrap, useAsync } from './useAsync';
 import type { Member } from './types';
 
-const COLS = 'id, full_name, email, role, designation, is_active, date_of_birth, joining_date';
+const COLS = 'id, full_name, email, role, designation, is_active, date_of_birth, joining_date, reporting_manager_id';
 
 /** Directory of the caller's organization (RLS-scoped). */
 export function useMembers() {

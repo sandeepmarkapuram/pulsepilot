@@ -5,7 +5,6 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
 import { fmtDate, parseYmd, todayYmd, ymd } from '../lib/dates';
-import { notifyApprovers } from '../lib/notify';
 import type { Attendance } from '../lib/types';
 
 const hhmm = (iso: string | null | undefined) => {
@@ -53,7 +52,7 @@ export default function RegularizeModal({ log, onClose, onSaved }: { log?: Atten
         reason: reason.trim(), status: 'Pending',
       });
       if (r.error) throw new Error(r.error.code === '23505' ? 'A pending request already exists for that day.' : r.error.message);
-      void notifyApprovers(profile!, 'New regularization request', `${profile!.full_name} requested attendance regularization for ${fmtDate(date)}.`, '/attendance');
+      // Approvers are notified server-side by trg_notify_regularization_request.
       toast.success('Regularization request submitted successfully');
       onSaved();
     } catch (err) { const m = err instanceof Error ? err.message : 'Failed'; setError(m); toast.error(`Couldn't submit regularization request: ${m}`); }

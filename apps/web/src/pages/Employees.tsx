@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase';
 import { useMembers } from '../lib/useMembers';
 import { INVITE_ROLE, TIER_LABEL, tierOf } from '../lib/roles';
 import { fmtDate } from '../lib/dates';
-import type { Tier } from '../lib/types';
+import type { Member, Tier } from '../lib/types';
 
 interface InviteResult { member: { id: string }; tempPassword: string; emailSent: boolean }
 
@@ -19,6 +19,7 @@ export default function Employees() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ email: string; temp: string; sent: boolean; warn?: string } | null>(null);
+  const [editing, setEditing] = useState<Member | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   async function invite(e: FormEvent) {
@@ -68,7 +69,7 @@ export default function Employees() {
         <Card>
           {loading ? <Spinner /> : (
             <div className="overflow-x-auto">
-              <table className="w-full"><thead><tr><th className={th}>Name</th><th className={th}>Email</th><th className={th}>Designation</th><th className={th}>Role</th><th className={th}>Joined</th><th className={th}>Status</th></tr></thead>
+              <table className="w-full"><thead><tr><th className={th}>Name</th><th className={th}>Email</th><th className={th}>Designation</th><th className={th}>Role</th><th className={th}>Joined</th><th className={th}>Status</th>{isAdmin && <th className={th}>Actions</th>}</tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {members.map((m) => (
                     <tr key={m.id}>
@@ -77,6 +78,7 @@ export default function Employees() {
                       <td className={td}><Badge tone="indigo">{TIER_LABEL[tierOf(m.role)]}</Badge></td>
                       <td className={td}>{m.joining_date ? fmtDate(m.joining_date) : '—'}</td>
                       <td className={td}><Badge tone={m.is_active ? 'green' : 'slate'}>{m.is_active ? 'Active' : 'Inactive'}</Badge></td>
+                      {isAdmin && <td className={td}><Button variant="ghost" onClick={() => setEditing(m)} aria-label={`Edit ${m.full_name}`}>Edit</Button></td>}
                     </tr>
                   ))}
                 </tbody></table>
@@ -85,6 +87,52 @@ export default function Employees() {
           <div className="mt-2"><ErrorNote message={loadError} /></div>
         </Card>
       </div>
+      {isAdmin && editing && <EditEmployeeModal member={editing} members={members} isSelf={editing.id === profile!.id} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void reload(); }} />}
     </>
+  );
+}
+
+function EditEmployeeModal({ member, members, isSelf, onClose, onSaved }: { member: Member; members: Member[]; isSelf: boolean; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    fullName: member.full_name, designation: member.designation ?? '', tier: tierOf(member.role) as Tier,
+    dob: member.date_of_birth ?? '', joining: member.joining_date ?? '', manager: member.reporting_manager_id ?? '',
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!f.fullName.trim()) return setError('Full name is required.');
+    if (f.manager === member.id) return setError('An employee cannot report to themselves.');
+    if (f.dob && f.joining && f.joining < f.dob) return setError('Joining date cannot be before date of birth.');
+    setBusy(true);
+    const patch: Record<string, unknown> = {
+      full_name: f.fullName.trim(), designation: f.designation.trim() || null,
+      date_of_birth: f.dob || null, joining_date: f.joining || null, reporting_manager_id: f.manager || null,
+    };
+    // Only rewrite the stored role when the tier actually changed (keeps e.g. 'org_admin' / 'team_lead' intact).
+    if (f.tier !== tierOf(member.role)) patch.role = INVITE_ROLE[f.tier];
+    const { error: err } = await supabase.from('team_members').update(patch).eq('id', member.id);
+    setBusy(false);
+    if (err) return setError(err.message);
+    onSaved();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <form onSubmit={save} onClick={(e) => e.stopPropagation()} className="grid max-h-[90dvh] w-full max-w-lg gap-3 overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:grid-cols-2 dark:bg-slate-900">
+        <h2 className="text-lg font-bold sm:col-span-2">Edit {member.full_name}</h2>
+        <Field label="Full name"><input className={inputCls} required value={f.fullName} onChange={set('fullName')} /></Field>
+        <Field label="Designation"><input className={inputCls} value={f.designation} onChange={set('designation')} /></Field>
+        <Field label="Role"><select className={inputCls} value={f.tier} onChange={set('tier')} disabled={isSelf}>{(['employee', 'manager', 'admin'] as Tier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}</select></Field>
+        <Field label="Reporting manager"><select className={inputCls} value={f.manager} onChange={set('manager')}><option value="">None</option>{members.filter((m) => m.id !== member.id && m.is_active).map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}</select></Field>
+        <Field label="Date of birth"><input className={inputCls} type="date" value={f.dob} onChange={set('dob')} /></Field>
+        <Field label="Joining date"><input className={inputCls} type="date" value={f.joining} onChange={set('joining')} /></Field>
+        <div className="sm:col-span-2"><ErrorNote message={error} /></div>
+        <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button></div>
+      </form>
+    </div>
   );
 }

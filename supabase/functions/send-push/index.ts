@@ -10,6 +10,7 @@ import { corsHeaders, json } from '../_shared/cors.ts';
 const PUSH_PREF_COLUMN: Record<string, string> = {
   leave_request: 'leave_requests_push',
   regularization: 'attendance_regularization_push',
+  attendance_regularization: 'attendance_regularization_push',
   announcement: 'announcements_push',
 };
 
