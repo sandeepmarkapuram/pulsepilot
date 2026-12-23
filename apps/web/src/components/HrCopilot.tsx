@@ -4,8 +4,9 @@ import { Button, ErrorNote, Field } from './ui';
 import { inputCls } from '../lib/uiStyles';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../lib/ai';
-import { fmtDate, fmtShortDay, nextWorkingDay, parseYmd, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
+import { AI_MISSING_MSG, aiEnabled, askHrCopilot } from '../lib/ai';
+import { AiError, applyLeaveShortcut, readOnlyIntent, startsNewRequest, type CopilotResult } from '../lib/copilot';
+import { fmtDate, fmtShortDay, nextWorkingDay, parseYmd, todayYmd, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
 import { fetchHolidayMap } from '../lib/holidays';
 import { isManagerRole, isAdminRole } from '../lib/roles';
 import { EVENT_TYPES, fetchEventBalances } from '../lib/leaveLedger';
@@ -24,14 +25,40 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   const [done, setDone] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [hmap, setHmap] = useState<HolidayMap>(new Map());
+  /** The request so far, while the copilot is waiting for a missing detail. */
+  const [pending, setPending] = useState<string | null>(null);
 
   const [bulk, setBulk] = useState<{ leaves: string[]; compOffs: string[]; regs: string[] } | null>(null);
   const bulkTotal = bulk ? bulk.leaves.length + bulk.compOffs.length + bulk.regs.length : 0;
 
+  async function answerReadOnly(want: { balance: boolean; holiday: boolean }): Promise<string> {
+    const parts: string[] = [];
+    if (want.balance) {
+      const events = await fetchEventBalances(profile!.id).catch((e: unknown) => { console.error('[hr-copilot] event balances failed', e); return []; });
+      const list = [
+        ...Object.entries(BAL).map(([label, col]) => `${label} ${Number(profile![col])}`),
+        ...events.map((b) => `${EVENT_TYPES.find((t) => t.key === b.key)!.label} ${b.remaining}`),
+      ];
+      parts.push(`Leave balance (days): ${list.join(', ')}.`);
+    }
+    if (want.holiday) {
+      const r = await supabase.from('holiday_calendar').select('*').gte('holiday_date', todayYmd()).order('holiday_date').limit(1);
+      if (r.error) console.error('[hr-copilot] holiday lookup failed', r.error);
+      const next = (r.data?.[0] as Holiday | undefined) ?? holiday;
+      parts.push(next ? `Next holiday: ${next.name} on ${fmtDate(next.holiday_date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`
+        : r.error ? 'I could not load the holiday calendar.' : 'There are no upcoming holidays on the calendar.');
+    }
+    return parts.join(' ');
+  }
+
   async function ask(text: string) {
     if (!text.trim()) return;
     setBusy(true); setError(null); setResult(null); setDone(null); setReasonError(null); setBulk(null); setInfo(null);
+    const earlier = pending && !startsNewRequest(text) ? pending : null;
+    const request = earlier ? `${earlier}\nEmployee then added: ${text}` : text;
+    setPending(null);
     try {
+      if (!earlier && /^\s*(cancel|never ?mind)\W*$/i.test(text)) { setPrompt(''); return; }
       if (/\bapprove\b.*\b(all|every|pending)\b|\b(all|pending)\b.*\bapprov/i.test(text)) {
         if (!(isManagerRole(profile?.role) || isAdminRole(profile?.role))) {
           setResult({ action: 'answer_question', answer: 'Only Managers and Admins can approve requests.' });
@@ -48,15 +75,21 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         else setBulk(b);
         return;
       }
+      const readOnly = earlier ? null : readOnlyIntent(text);
+      if (readOnly) {
+        setResult({ action: 'answer_question', answer: await answerReadOnly(readOnly) });
+        return;
+      }
       const now = new Date();
       const att = await supabase.from('attendance_logs').select('status, check_in_at, check_out_at').eq('employee_id', profile!.id).eq('work_date', ymd(now)).maybeSingle();
       const todayAttendance = att.data
         ? `${att.data.status}, checked in ${new Date(att.data.check_in_at as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${att.data.check_out_at ? ', checked out' : ', not checked out'}`
         : 'No check-in yet today';
       const events = await fetchEventBalances(profile!.id);
-      const res = await askHrCopilot(text, {
+      const eventLeft = Object.fromEntries(events.map((b) => [b.key, b.remaining]));
+      const res = (earlier ? null : applyLeaveShortcut(text, eventLeft)) ?? await askHrCopilot(request, {
         today: ymd(now), weekday: now.toLocaleDateString('en-US', { weekday: 'long' }), name: profile!.full_name,
-        balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance), ...Object.fromEntries(events.map((b) => [b.key, b.remaining])) },
+        balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance), ...eventLeft },
         nextHoliday: holiday ? { name: holiday.name, date: holiday.holiday_date } : null,
         todayAttendance,
       });
@@ -74,8 +107,18 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
           if (res.end_date < next.date) res.end_date = next.date;
         }
       }
+      if (res.action === 'ask_follow_up') {
+        setPending(`${request}\nYou asked: ${res.question}`);
+        setPrompt('');
+      }
       setResult(res);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Copilot failed'); }
+    } catch (e) {
+      console.error('[hr-copilot] request failed', e);
+      setPending(earlier);
+      const why = e instanceof Error ? e.message : 'Unknown error';
+      const raw = import.meta.env.DEV && e instanceof AiError && e.detail ? ` Raw reply: ${e.detail.slice(0, 300)}` : '';
+      setError(e instanceof AiError ? `The AI service failed (${why}). Leave balance and next holiday questions still work.${raw}` : `Copilot failed: ${why}`);
+    }
     finally { setBusy(false); }
   }
 
@@ -98,7 +141,7 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   }
 
   async function confirm() {
-    if (!result || result.action === 'answer_question') return;
+    if (!result || (result.action !== 'apply_leave' && result.action !== 'regularize_attendance')) return;
     if (result.action === 'apply_leave' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your leave request.');
     if (result.action !== 'apply_leave' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your regularization request.');
     setReasonError(null);
@@ -135,7 +178,7 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
     <section className="mb-6 rounded-xl border border-violet-300 bg-gradient-to-r from-violet-50 to-indigo-50 p-4 shadow-sm dark:border-violet-800 dark:from-violet-950/50 dark:to-indigo-950/50">
       <form onSubmit={submit} className="flex flex-wrap gap-2">
         <span className="self-center text-lg" aria-hidden>✨</span>
-        <input className={`${inputCls} min-w-60 flex-1`} aria-label="HR Copilot command" placeholder="Ask HR Copilot… e.g. “Apply casual leave next Monday and Tuesday”" value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={!aiEnabled} />
+        <input className={`${inputCls} min-w-60 flex-1`} aria-label="HR Copilot command" placeholder={pending ? 'Type your reply, e.g. “from 5 Jan for 10 days”' : 'Ask HR Copilot… e.g. “Apply casual leave next Monday and Tuesday”'} value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={!aiEnabled} />
         <Button type="submit" disabled={busy || !prompt.trim() || !aiEnabled}>{busy && !result ? 'Thinking…' : 'Ask'}</Button>
       </form>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -152,8 +195,9 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         </div>
       )}
       {result?.action === 'answer_question' && <p className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.answer}</p>}
-      {result && result.action !== 'answer_question' && info && <p role="status" className="mt-3 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">{info}</p>}
-      {result && result.action !== 'answer_question' && (
+      {result?.action === 'ask_follow_up' && <p role="status" className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.question}</p>}
+      {(result?.action === 'apply_leave' || result?.action === 'regularize_attendance') && info && <p role="status" className="mt-3 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">{info}</p>}
+      {(result?.action === 'apply_leave' || result?.action === 'regularize_attendance') && (
         <div className="mt-3 rounded-lg border border-slate-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
           {result.action === 'apply_leave' ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

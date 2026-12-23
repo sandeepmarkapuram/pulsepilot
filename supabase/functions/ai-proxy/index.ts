@@ -3,25 +3,18 @@ import { corsHeaders, json } from '../_shared/cors.ts';
 
 // Server-side Groq proxy. The key lives in Supabase secrets (GROQ_API_KEY), never in the browser.
 const API = 'https://api.groq.com/openai/v1';
-const EXCLUDE = /whisper|tts|playai|orpheus|guard|safeguard|embed|moderation|transcribe/i;
-const REASONING = /qwen3|deepseek-r1|gpt-oss|reason|\br1\b|qwq|thinking/i;
-const PREFER = /instant|8b|instruct|versatile|70b|scout|maverick|kimi/i;
 const MAX_CHARS = 20000;
+const MODEL_TIMEOUT_MS = 9000;
 
-let cache: { at: number; ids: string[] } | null = null;
-const badModels = new Set<string>();
+// Models are pinned on purpose: picking from Groq's /models list silently moved to unsuitable models after retirements.
+// Set the GROQ_MODEL secret to try another model first. Retirements: https://console.groq.com/docs/deprecations
+const MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
 
-async function models(key: string): Promise<string[]> {
-  if (cache && Date.now() - cache.at < 10 * 60_000) return cache.ids;
-  const res = await fetch(`${API}/models`, { headers: { Authorization: `Bearer ${key}` } });
-  if (!res.ok) throw new Error(`Could not list AI models (${res.status})`);
-  const data = (await res.json()) as { data?: { id: string; active?: boolean }[] };
-  const score = (id: string) => (REASONING.test(id) ? 0 : 10) + (PREFER.test(id) ? 3 : 0) + (/instant|8b/i.test(id) ? 2 : 0);
-  const ids = (data.data ?? []).filter((m) => m.active !== false && !EXCLUDE.test(m.id)).map((m) => m.id).sort((a, b) => score(b) - score(a));
-  if (!ids.length) throw new Error('No active AI chat models are available.');
-  cache = { at: Date.now(), ids };
-  return ids;
-}
+/** Keeps reasoning short and out of the reply, so it cannot crowd out or corrupt the answer. */
+const reasoningParams = (model: string) =>
+  model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', include_reasoning: false }
+    : model.startsWith('qwen/') ? { reasoning_effort: 'none' }
+      : {};
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -45,32 +38,47 @@ Deno.serve(async (req) => {
     const wantJson = b.json === true;
     const temperature = Math.min(1, Math.max(0, Number(b.temperature ?? 0.3)));
 
-    const candidates = (await models(key)).filter((m) => !badModels.has(m)).slice(0, 4);
+    const preferred = Deno.env.get('GROQ_MODEL')?.trim();
+    const candidates = [...new Set(preferred ? [preferred, ...MODELS] : MODELS)];
     let lastErr = 'AI request failed';
+    let lastStatus = 502;
     for (const model of candidates) {
-      const res = await fetch(`${API}/chat/completions`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model, temperature, max_tokens: 700,
-          messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-          ...(wantJson ? { response_format: { type: 'json_object' } } : {}),
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-        const content = data.choices?.[0]?.message?.content ?? '';
-        if (content.trim()) return json({ content });
-        lastErr = 'The AI returned an empty response.';
-        continue;
+      try {
+        const res = await fetch(`${API}/chat/completions`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+          body: JSON.stringify({
+            model, temperature, max_completion_tokens: 2048,
+            messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+            ...reasoningParams(model),
+            ...(wantJson ? { response_format: { type: 'json_object' } } : {}),
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+          const content = data.choices?.[0]?.message?.content ?? '';
+          if (content.trim()) return json({ content, model });
+          lastErr = `${model}: empty response`;
+          lastStatus = 502;
+        } else {
+          const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+          lastErr = `${model}: ${err.error?.message ?? `AI error (${res.status})`}`;
+          lastStatus = res.status === 429 ? 429 : 502;
+          if (res.status === 401) {
+            console.error('Groq rejected GROQ_API_KEY:', lastErr);
+            return json({ error: 'The AI provider rejected the server API key (GROQ_API_KEY).' }, 502);
+          }
+        }
+      } catch (e) {
+        lastErr = `${model}: ${e instanceof Error ? e.message : 'request failed'}`;
+        lastStatus = 504;
       }
-      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      lastErr = err.error?.message ?? `AI error (${res.status})`;
-      if (res.status === 401 || res.status === 429) return json({ error: lastErr }, res.status === 429 ? 429 : 502);
-      badModels.add(model);
+      console.error('Groq call failed:', lastErr);
     }
-    return json({ error: lastErr }, 502);
+    return json({ error: lastErr }, lastStatus);
   } catch (e) {
+    console.error('ai-proxy crashed:', e);
     return json({ error: e instanceof Error ? e.message : 'Unexpected error' }, 500);
   }
 });

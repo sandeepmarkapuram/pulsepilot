@@ -1,7 +1,7 @@
 /** Reusable AI helper: cleans output, parses JSON safely. */
 
 import { supabase } from './supabase';
-import type { LeaveType } from './types';
+import { AiError, LEAVE_TYPES, extractJson, parseCopilotReply, type CopilotResult } from './copilot';
 
 // The Groq key lives server-side (Supabase secret GROQ_API_KEY); calls go through the `ai-proxy` Edge Function.
 export const AI_MISSING_MSG = 'AI is not available right now';
@@ -15,28 +15,29 @@ export function cleanText(s: string): string {
     .replace(/^```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/i, '')
     .trim();
 }
-export function parseJson<T>(s: string): T | null {
-  const t = cleanText(s);
-  const tryParse = (x: string) => { try { return JSON.parse(x) as T; } catch { return null; } };
-  const direct = tryParse(t);
-  if (direct !== null) return direct;
-  const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  return a >= 0 && b > a ? tryParse(t.slice(a, b + 1)) : null;
-}
+export const parseJson = <T>(s: string) => extractJson<T>(s);
+
+const AI_TIMEOUT_MS = 30_000;
 
 async function chat(system: string, user: string, json: boolean, temperature = 0.3): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('ai-proxy', { body: { system, user, json, temperature } });
+  const { data, error } = await supabase.functions.invoke('ai-proxy', { body: { system, user, json, temperature }, timeout: AI_TIMEOUT_MS });
   if (error) {
+    const ctx = (error as { context?: unknown }).context;
     let msg = error.message || 'AI request failed';
-    const ctx = (error as { context?: Response }).context;
-    if (ctx && typeof ctx.json === 'function') {
-      const body = (await ctx.json().catch(() => null)) as { error?: string } | null;
-      if (body?.error) msg = body.error;
+    let detail = String(ctx ?? '');
+    if (ctx instanceof Response) {
+      detail = await ctx.text().catch(() => '');
+      msg = `HTTP ${ctx.status}: ${extractJson<{ error?: string }>(detail)?.error ?? msg}`;
     }
-    throw new Error(msg);
+    console.error('[ai-proxy] request failed', { message: msg, detail, error });
+    throw new AiError(msg, detail);
   }
-  const out = cleanText((data as { content?: string } | null)?.content ?? '');
-  if (!out) throw new Error('The AI returned an empty response.');
+  const content = (data as { content?: string } | null)?.content ?? '';
+  const out = cleanText(content);
+  if (!out) {
+    console.error('[ai-proxy] empty reply', data);
+    throw new AiError('The AI returned an empty response.', JSON.stringify(data));
+  }
   return out;
 }
 
@@ -48,41 +49,23 @@ export interface CopilotContext {
   nextHoliday: { name: string; date: string } | null;
   todayAttendance: string;
 }
-export type CopilotResult =
-  | { action: 'apply_leave'; leave_type: LeaveType; start_date: string; end_date: string; reason: string }
-  | { action: 'regularize_attendance'; work_date: string; check_in: string; check_out: string; reason: string }
-  | { action: 'answer_question'; answer: string };
-
-export const COPILOT_FALLBACK = 'I couldn’t run that action automatically. Try asking to apply leave, regularize attendance, or check your leave balance & next holiday.';
-const LEAVE_TYPES: LeaveType[] = ['Casual', 'Sick', 'Earned', 'Comp Off', 'Unpaid', 'Maternity', 'Paternity', 'Bereavement'];
-const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
-const isTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
 export async function askHrCopilot(prompt: string, ctx: CopilotContext): Promise<CopilotResult> {
   const system = `You are the HR Copilot for PulsePilot. Convert the employee's request into ONE JSON object, nothing else.
 Schemas:
 {"action":"apply_leave","leave_type":"${LEAVE_TYPES.join('|')}","start_date":"YYYY-MM-DD","end_date":"YYYY-MM-DD","reason":"short"}
 {"action":"regularize_attendance","work_date":"YYYY-MM-DD","check_in":"HH:MM","check_out":"HH:MM","reason":"short"}
+{"action":"ask_follow_up","question":"one short question"}
 {"action":"answer_question","answer":"concise answer using only the context"}
-Rules: resolve relative dates ("tomorrow", "yesterday", "next Monday") from today. Times are 24-hour. Default leave_type to Casual unless sick/earned/etc. is said. Maternity, Paternity and Bereavement are event leaves: use Bereavement for a death in the family. An event leave missing from the context balances is not available to this employee, so use answer_question to say so. If details for an action are missing, use answer_question and ask for them.
+Rules: resolve relative dates ("tomorrow", "yesterday", "next Monday") from today. A date without a year means its next occurrence for leave and its latest occurrence for regularization. Times are 24-hour. Default leave_type to Casual unless sick/earned/etc. is said. Maternity, Paternity and Bereavement are event leaves: use Bereavement for a death in the family. An event leave missing from the context balances is not available to this employee, so use answer_question to say so. Never guess a date: if a required detail is missing, use ask_follow_up. If a duration is given, compute end_date from it. For Maternity and Paternity, leave out end_date unless an end date or duration was given.
 Context: ${JSON.stringify(ctx)}`;
   const raw = await chat(system, prompt, true, 0.1);
-  const j = parseJson<Record<string, unknown>>(raw);
-  if (!j || typeof j.action !== 'string') {
-    const t = cleanText(raw);
-    return { action: 'answer_question', answer: !t || /^[[{]/.test(t) || /"action"\s*:/.test(t) ? COPILOT_FALLBACK : t.slice(0, 600) };
+  try {
+    return parseCopilotReply(raw);
+  } catch (e) {
+    console.error('[hr-copilot] unusable AI reply', raw);
+    throw e;
   }
-  const reason = typeof j.reason === 'string' ? j.reason.trim() : '';
-  if (j.action === 'apply_leave' && isDate(j.start_date)) {
-    const end = isDate(j.end_date) && j.end_date >= j.start_date ? j.end_date : j.start_date;
-    const lt = LEAVE_TYPES.find((t) => t === j.leave_type) ?? 'Casual';
-    return { action: 'apply_leave', leave_type: lt, start_date: j.start_date, end_date: end, reason };
-  }
-  if (j.action === 'regularize_attendance' && isDate(j.work_date) && isTime(j.check_in)) {
-    return { action: 'regularize_attendance', work_date: j.work_date, check_in: j.check_in, check_out: isTime(j.check_out) ? j.check_out : '', reason: reason || 'Missed punch' };
-  }
-  if (j.action === 'answer_question' && typeof j.answer === 'string') return { action: 'answer_question', answer: j.answer.trim() };
-  return { action: 'answer_question', answer: COPILOT_FALLBACK };
 }
 
 // ---------- 2. Polish text ----------
