@@ -5,7 +5,7 @@ import { inputCls } from '../lib/uiStyles';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { AI_MISSING_MSG, aiEnabled, askHrCopilot } from '../lib/ai';
-import { AiError, applyLeaveShortcut, readOnlyIntent, startsNewRequest, type CopilotResult } from '../lib/copilot';
+import { AiError, applyLeaveShortcut, readOnlyIntent, resolveCompOff, startsNewRequest, type CopilotResult } from '../lib/copilot';
 import { fmtDate, fmtShortDay, nextWorkingDay, parseYmd, todayYmd, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
 import { fetchHolidayMap } from '../lib/holidays';
 import { isManagerRole, isAdminRole } from '../lib/roles';
@@ -14,6 +14,12 @@ import type { Holiday } from '../lib/types';
 
 const CHIPS = ['Apply sick leave tomorrow', 'Regularize yesterday 9:30 AM to 6:30 PM', 'Check my leave balance & next holiday'];
 const BAL = { Casual: 'casual_leave_balance', Sick: 'sick_leave_balance', Earned: 'earned_leave_balance', 'Comp Off': 'comp_off_balance' } as const;
+
+/** "Sun 13 Dec 2026" */
+const fmtWorked = (s: string) => {
+  const d = parseYmd(s);
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${d.getFullYear()}`;
+};
 
 export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   const { profile, refreshProfile } = useAuth();
@@ -87,15 +93,17 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         : 'No check-in yet today';
       const events = await fetchEventBalances(profile!.id);
       const eventLeft = Object.fromEntries(events.map((b) => [b.key, b.remaining]));
-      const res = (earlier ? null : applyLeaveShortcut(text, eventLeft)) ?? await askHrCopilot(request, {
+      let res = (earlier ? null : applyLeaveShortcut(text, eventLeft)) ?? await askHrCopilot(request, {
         today: ymd(now), weekday: now.toLocaleDateString('en-US', { weekday: 'long' }), name: profile!.full_name,
         balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance), ...eventLeft },
         nextHoliday: holiday ? { name: holiday.name, date: holiday.holiday_date } : null,
         todayAttendance,
       });
+      const hm = await fetchHolidayMap();
+      setHmap(hm);
+      res = resolveCompOff(request, res, hm, todayYmd());
+      // Only leave moves off weekends and holidays; comp-off credit is claimed for exactly those days.
       if (res.action === 'apply_leave') {
-        const hm = await fetchHolidayMap();
-        setHmap(hm);
         const next = nextWorkingDay(res.start_date, hm);
         if (next.reason) {
           const tmr = new Date(now); tmr.setDate(tmr.getDate() + 1);
@@ -141,9 +149,10 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
   }
 
   async function confirm() {
-    if (!result || (result.action !== 'apply_leave' && result.action !== 'regularize_attendance')) return;
+    if (!result || (result.action === 'answer_question' || result.action === 'ask_follow_up')) return;
     if (result.action === 'apply_leave' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your leave request.');
-    if (result.action !== 'apply_leave' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your regularization request.');
+    if (result.action === 'request_comp_off' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your comp-off request.');
+    if (result.action === 'regularize_attendance' && !(result.reason ?? '').trim()) return setReasonError('Please enter a reason for your regularization request.');
     setReasonError(null);
     setBusy(true); setError(null);
     try {
@@ -159,6 +168,13 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
         const r = await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: result.leave_type, start_date: result.start_date, end_date: result.end_date, days_count: days, reason: result.reason.trim(), status: 'Pending' });
         if (r.error) throw new Error(r.error.message);
         setDone(`Leave request submitted (${days} day${days > 1 ? 's' : ''}, Pending approval).`);
+      } else if (result.action === 'request_comp_off') {
+        const existing = await supabase.from('comp_off_requests').select('worked_date').eq('employee_id', profile!.id).in('worked_date', result.dates).neq('status', 'Rejected');
+        if (existing.error) throw new Error(existing.error.message);
+        if (existing.data.length) throw new Error(`You already have a comp-off request for ${existing.data.map((x) => fmtWorked(x.worked_date as string)).join(', ')}.`);
+        const r = await supabase.from('comp_off_requests').insert(result.dates.map((worked_date) => ({ employee_id: profile!.id, organization_id: profile!.organization_id, worked_date, reason: result.reason.trim() })));
+        if (r.error) throw new Error(r.error.message);
+        setDone(`Comp-off request submitted for ${result.dates.map(fmtWorked).join(', ')} (Pending approval).`);
       } else {
         const inAt = new Date(`${result.work_date}T${result.check_in}:00`);
         const outAt = result.check_out ? new Date(`${result.work_date}T${result.check_out}:00`) : null;
@@ -197,13 +213,19 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
       {result?.action === 'answer_question' && <p className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.answer}</p>}
       {result?.action === 'ask_follow_up' && <p role="status" className="mt-3 rounded-lg bg-white p-3 text-sm dark:bg-slate-900">{result.question}</p>}
       {(result?.action === 'apply_leave' || result?.action === 'regularize_attendance') && info && <p role="status" className="mt-3 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200">{info}</p>}
-      {(result?.action === 'apply_leave' || result?.action === 'regularize_attendance') && (
+      {(result?.action === 'apply_leave' || result?.action === 'regularize_attendance' || result?.action === 'request_comp_off') && (
         <div className="mt-3 rounded-lg border border-slate-300 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-900">
           {result.action === 'apply_leave' ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="font-semibold">Request</dt><dd>{result.leave_type} leave</dd>
               <dt className="font-semibold">Dates</dt><dd>{fmtDate(result.start_date)} → {fmtDate(result.end_date)} ({workingDaysBetween(result.start_date, result.end_date, hmap)} working day(s))</dd>
               <dt className="font-semibold">Reason *</dt><dd><Field label="" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={2} required aria-label="Reason" aria-invalid={!!reasonError} value={result.reason ?? ''} onChange={(e) => { setResult({ ...result, reason: e.target.value }); if (reasonError) setReasonError(null); }} /></Field></dd>
+            </dl>
+          ) : result.action === 'request_comp_off' ? (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              <dt className="font-semibold">Request</dt><dd>Comp-Off credit (days worked)</dd>
+              <dt className="font-semibold">Dates</dt><dd>{result.dates.map(fmtWorked).join(', ')} ({result.dates.length} day(s))</dd>
+              <dt className="font-semibold">Reason *</dt><dd><Field label="" error={reasonError}><textarea className={`${inputCls}${reasonError ? ' border-red-500 focus:border-red-500' : ''}`} rows={2} required aria-label="Reason" aria-invalid={!!reasonError} value={result.reason} onChange={(e) => { setResult({ ...result, reason: e.target.value }); if (reasonError) setReasonError(null); }} /></Field></dd>
             </dl>
           ) : (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
