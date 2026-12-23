@@ -13,3 +13,8 @@ body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text
 .dark .leave-cal .rdp-root { --rdp-accent-color: #818cf8; --rdp-accent-background-color: #312e81; color: #e2e8f0; }
 .leave-cal .rdp-disabled, .leave-cal .rdp-disabled button { opacity: .35; cursor: not-allowed; text-decoration: line-through; }
 .leave-cal .rdp-holiday { color: #dc2626; }
+
+.leave-cal .rdp-dropdown_root { position: relative; }
+.leave-cal .rdp-dropdown { background: #fff; color: inherit; }
+.dark .leave-cal .rdp-dropdown { background: #0f172a; color: #e2e8f0; }
+.dark .leave-cal .rdp-chevron { fill: #cbd5e1; }

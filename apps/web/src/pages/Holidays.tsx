@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import DatePickerField from '../components/DatePickerField';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, Empty, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
@@ -74,7 +75,7 @@ export default function Holidays() {
         {isAdmin && (
           <Card title={editing ? 'Edit holiday' : 'Add holiday'}>
             <form onSubmit={save} className="space-y-3">
-              <Field label="Date"><input className={inputCls} type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+              <DatePickerField label="Date" required value={date} onChange={setDate} />
               <Field label="Name"><input className={inputCls} required value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
               <Field label="Description (optional)"><input className={inputCls} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
               <ErrorNote message={error ?? q.error} />

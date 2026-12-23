@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import DatePickerField from '../components/DatePickerField';
 import { useAuth } from '../context/AuthContext';
 import { Badge, Button, Card, ErrorNote, Field, PageHeader, Spinner } from '../components/ui';
 import { inputCls, td, th } from '../lib/uiStyles';
@@ -6,7 +7,7 @@ import { invokeFn } from '../lib/supabase';
 import { supabase } from '../lib/supabase';
 import { useMembers } from '../lib/useMembers';
 import { INVITE_ROLE, TIER_LABEL, tierOf } from '../lib/roles';
-import { fmtDate } from '../lib/dates';
+import { fmtDate, todayYmd } from '../lib/dates';
 import type { Member, Tier } from '../lib/types';
 
 interface InviteResult { member: { id: string }; tempPassword: string; emailSent: boolean }
@@ -52,8 +53,8 @@ export default function Employees() {
               <Field label="Work email"><input className={inputCls} type="email" required value={f.email} onChange={set('email')} /></Field>
               <Field label="Designation"><input className={inputCls} value={f.designation} onChange={set('designation')} /></Field>
               <Field label="Role"><select className={inputCls} value={f.tier} onChange={set('tier')}>{(['employee', 'manager', 'admin'] as Tier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}</select></Field>
-              <Field label="Date of birth"><input className={inputCls} type="date" value={f.dob} onChange={set('dob')} /></Field>
-              <Field label="Joining date"><input className={inputCls} type="date" value={f.joining} onChange={set('joining')} /></Field>
+              <DatePickerField label="Date of birth" maxDate={todayYmd()} value={f.dob} onChange={(v) => setF((p) => ({ ...p, dob: v }))} />
+              <DatePickerField label="Joining date" value={f.joining} onChange={(v) => setF((p) => ({ ...p, joining: v }))} />
               <div className="sm:col-span-2"><ErrorNote message={error} /></div>
               <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create & send welcome email'}</Button></div>
             </form>
@@ -130,8 +131,8 @@ function EditEmployeeModal({ member, members, isSelf, onClose, onSaved }: { memb
         <Field label="Designation"><input className={inputCls} value={f.designation} onChange={set('designation')} /></Field>
         <Field label="Role"><select className={inputCls} value={f.tier} onChange={set('tier')} disabled={isSelf}>{(['employee', 'manager', 'admin'] as Tier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}</select></Field>
         <Field label="Reporting manager"><select className={inputCls} value={f.manager} onChange={set('manager')}><option value="">None</option>{members.filter((m) => m.id !== member.id && (m.id === f.manager || (m.is_active && tierOf(m.role) !== 'employee'))).map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}</select></Field>
-        <Field label="Date of birth"><input className={inputCls} type="date" value={f.dob} onChange={set('dob')} /></Field>
-        <Field label="Joining date"><input className={inputCls} type="date" value={f.joining} onChange={set('joining')} /></Field>
+        <DatePickerField label="Date of birth" maxDate={todayYmd()} value={f.dob} onChange={(v) => setF((p) => ({ ...p, dob: v }))} />
+        <DatePickerField label="Joining date" value={f.joining} onChange={(v) => setF((p) => ({ ...p, joining: v }))} />
         <label className="flex items-center gap-3 sm:col-span-2">
           <input type="checkbox" role="switch" className="h-4 w-4" checked={active} disabled={isSelf} onChange={(e) => setActive(e.target.checked)} />
           <span className="text-sm font-medium">{active ? 'Active' : 'Inactive'}{isSelf && <span className="ml-2 text-xs font-normal text-slate-500">(you can't deactivate your own account)</span>}</span>

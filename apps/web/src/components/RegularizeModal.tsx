@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import DatePickerField from './DatePickerField';
 import { Button, ErrorNote, Field } from './ui';
 import { inputCls } from '../lib/uiStyles';
 import { supabase } from '../lib/supabase';
@@ -63,7 +64,7 @@ export default function RegularizeModal({ log, onClose, onSaved }: { log?: Atten
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
         <h2 className="text-lg font-bold">{log ? `Regularize ${fmtDate(log.work_date)}` : 'Regularize a missed day'}</h2>
-        {!log && <Field label="Date"><input className={inputCls} type="date" required max={yesterday} value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
+        {!log && <DatePickerField label="Date" required maxDate={yesterday} value={date} onChange={setDate} />}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Check-In Time"><input className={inputCls} type="time" required value={inT} onChange={(e) => setInT(e.target.value)} /></Field>
           <Field label="Check-Out Time"><input className={inputCls} type="time" required value={outT} onChange={(e) => setOutT(e.target.value)} /></Field>
