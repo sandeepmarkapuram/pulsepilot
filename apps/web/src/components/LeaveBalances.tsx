@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAsync } from '../lib/useAsync';
 import type { Profile } from '../lib/types';
@@ -12,7 +13,7 @@ const ROWS = [
 ] as const;
 
 /** Live balances (source of truth) plus this year's carried-forward and last year's expired days from the ledger. */
-export default function LeaveBalances({ member }: { member: Profile }) {
+export default function LeaveBalances({ member, refreshKey = 0 }: { member: Profile; refreshKey?: number }) {
   const year = new Date().getFullYear();
   const q = useAsync(async () => {
     const { data } = await supabase.from('leave_year_balances').select('leave_type,year,allocated,carried_forward,expired_days')
@@ -20,6 +21,12 @@ export default function LeaveBalances({ member }: { member: Profile }) {
     return (data ?? []) as LedgerRow[];
   }, [] as LedgerRow[]);
   const ev = useAsync(() => fetchEventBalances(member.id), [] as EventBalance[]);
+  const { reload: reloadLedger } = q;
+  const { reload: reloadEvents } = ev;
+  // Bumped by the parent after a decision or cancellation; 0 is the initial mount, already loaded above.
+  useEffect(() => {
+    if (refreshKey) { void reloadLedger(); void reloadEvents(); }
+  }, [refreshKey, reloadLedger, reloadEvents]);
   const get = (t: string, y: number) => q.data.find((r) => r.leave_type === t && r.year === y);
 
   return (

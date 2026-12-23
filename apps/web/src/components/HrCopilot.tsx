@@ -8,6 +8,7 @@ import { AI_MISSING_MSG, aiEnabled, askHrCopilot, type CopilotResult } from '../
 import { fmtDate, fmtShortDay, nextWorkingDay, parseYmd, workingDaysBetween, ymd, type HolidayMap } from '../lib/dates';
 import { fetchHolidayMap } from '../lib/holidays';
 import { isManagerRole, isAdminRole } from '../lib/roles';
+import { EVENT_TYPES, fetchEventBalances } from '../lib/leaveLedger';
 import type { Holiday } from '../lib/types';
 
 const CHIPS = ['Apply sick leave tomorrow', 'Regularize yesterday 9:30 AM to 6:30 PM', 'Check my leave balance & next holiday'];
@@ -52,9 +53,10 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
       const todayAttendance = att.data
         ? `${att.data.status}, checked in ${new Date(att.data.check_in_at as string).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${att.data.check_out_at ? ', checked out' : ', not checked out'}`
         : 'No check-in yet today';
+      const events = await fetchEventBalances(profile!.id);
       const res = await askHrCopilot(text, {
         today: ymd(now), weekday: now.toLocaleDateString('en-US', { weekday: 'long' }), name: profile!.full_name,
-        balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance) },
+        balances: { casual: Number(profile!.casual_leave_balance), sick: Number(profile!.sick_leave_balance), earned: Number(profile!.earned_leave_balance), compOff: Number(profile!.comp_off_balance), ...Object.fromEntries(events.map((b) => [b.key, b.remaining])) },
         nextHoliday: holiday ? { name: holiday.name, date: holiday.holiday_date } : null,
         todayAttendance,
       });
@@ -105,8 +107,10 @@ export default function HrCopilot({ holiday }: { holiday: Holiday | null }) {
       if (result.action === 'apply_leave') {
         const days = workingDaysBetween(result.start_date, result.end_date, hmap);
         if (days <= 0) throw new Error('That range has no working days.');
-        const col = result.leave_type === 'Unpaid' ? null : BAL[result.leave_type];
-        if (col && days > Number(profile![col])) throw new Error(`You only have ${Number(profile![col])} ${result.leave_type.toLowerCase()} day(s) available.`);
+        const event = EVENT_TYPES.find((t) => t.value === result.leave_type);
+        const col = BAL[result.leave_type as keyof typeof BAL];
+        const available = event ? ((await fetchEventBalances(profile!.id)).find((b) => b.key === event.key)?.remaining ?? 0) : col ? Number(profile![col]) : null;
+        if (available !== null && days > available) throw new Error(`You only have ${available} ${result.leave_type.toLowerCase()} day(s) available.`);
         const overlap = await findLeaveOverlap(profile!.id, result.start_date, result.end_date);
         if (overlap) throw new Error(overlap);
         const r = await supabase.from('leave_requests').insert({ employee_id: profile!.id, organization_id: profile!.organization_id, leave_type: result.leave_type, start_date: result.start_date, end_date: result.end_date, days_count: days, reason: result.reason.trim(), status: 'Pending' });

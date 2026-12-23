@@ -1,6 +1,7 @@
 /** Reusable AI helper: cleans output, parses JSON safely. */
 
 import { supabase } from './supabase';
+import type { LeaveType } from './types';
 
 // The Groq key lives server-side (Supabase secret GROQ_API_KEY); calls go through the `ai-proxy` Edge Function.
 export const AI_MISSING_MSG = 'AI is not available right now';
@@ -42,27 +43,28 @@ async function chat(system: string, user: string, json: boolean, temperature = 0
 // ---------- 1. HR Copilot ----------
 export interface CopilotContext {
   today: string; weekday: string; name: string;
-  balances: { casual: number; sick: number; earned: number; compOff: number };
+  /** Event-leave entries are present only when that policy is active for the employee. */
+  balances: { casual: number; sick: number; earned: number; compOff: number; maternity?: number; paternity?: number; bereavement?: number };
   nextHoliday: { name: string; date: string } | null;
   todayAttendance: string;
 }
 export type CopilotResult =
-  | { action: 'apply_leave'; leave_type: 'Casual' | 'Sick' | 'Earned' | 'Comp Off' | 'Unpaid'; start_date: string; end_date: string; reason: string }
+  | { action: 'apply_leave'; leave_type: LeaveType; start_date: string; end_date: string; reason: string }
   | { action: 'regularize_attendance'; work_date: string; check_in: string; check_out: string; reason: string }
   | { action: 'answer_question'; answer: string };
 
 export const COPILOT_FALLBACK = 'I couldn’t run that action automatically. Try asking to apply leave, regularize attendance, or check your leave balance & next holiday.';
-const LEAVE_TYPES = ['Casual', 'Sick', 'Earned', 'Comp Off', 'Unpaid'];
+const LEAVE_TYPES: LeaveType[] = ['Casual', 'Sick', 'Earned', 'Comp Off', 'Unpaid', 'Maternity', 'Paternity', 'Bereavement'];
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
 export async function askHrCopilot(prompt: string, ctx: CopilotContext): Promise<CopilotResult> {
   const system = `You are the HR Copilot for PulsePilot. Convert the employee's request into ONE JSON object, nothing else.
 Schemas:
-{"action":"apply_leave","leave_type":"Casual|Sick|Earned|Comp Off|Unpaid","start_date":"YYYY-MM-DD","end_date":"YYYY-MM-DD","reason":"short"}
+{"action":"apply_leave","leave_type":"${LEAVE_TYPES.join('|')}","start_date":"YYYY-MM-DD","end_date":"YYYY-MM-DD","reason":"short"}
 {"action":"regularize_attendance","work_date":"YYYY-MM-DD","check_in":"HH:MM","check_out":"HH:MM","reason":"short"}
 {"action":"answer_question","answer":"concise answer using only the context"}
-Rules: resolve relative dates ("tomorrow", "yesterday", "next Monday") from today. Times are 24-hour. Default leave_type to Casual unless sick/earned/etc. is said. If details for an action are missing, use answer_question and ask for them.
+Rules: resolve relative dates ("tomorrow", "yesterday", "next Monday") from today. Times are 24-hour. Default leave_type to Casual unless sick/earned/etc. is said. Maternity, Paternity and Bereavement are event leaves: use Bereavement for a death in the family. An event leave missing from the context balances is not available to this employee, so use answer_question to say so. If details for an action are missing, use answer_question and ask for them.
 Context: ${JSON.stringify(ctx)}`;
   const raw = await chat(system, prompt, true, 0.1);
   const j = parseJson<Record<string, unknown>>(raw);
@@ -73,7 +75,7 @@ Context: ${JSON.stringify(ctx)}`;
   const reason = typeof j.reason === 'string' ? j.reason.trim() : '';
   if (j.action === 'apply_leave' && isDate(j.start_date)) {
     const end = isDate(j.end_date) && j.end_date >= j.start_date ? j.end_date : j.start_date;
-    const lt = LEAVE_TYPES.includes(String(j.leave_type)) ? (j.leave_type as 'Casual') : 'Casual';
+    const lt = LEAVE_TYPES.find((t) => t === j.leave_type) ?? 'Casual';
     return { action: 'apply_leave', leave_type: lt, start_date: j.start_date, end_date: end, reason };
   }
   if (j.action === 'regularize_attendance' && isDate(j.work_date) && isTime(j.check_in)) {

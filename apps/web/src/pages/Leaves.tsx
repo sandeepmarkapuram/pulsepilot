@@ -48,6 +48,7 @@ export default function Leaves() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [balanceKey, setBalanceKey] = useState(0);
   const [hmap, setHmap] = useState<HolidayMap>(new Map());
   useEffect(() => { void fetchHolidayMap().then(setHmap); }, []);
   const days = start && end && end >= start ? workingDaysBetween(start, end, hmap) : 0;
@@ -92,6 +93,7 @@ export default function Leaves() {
     else toast.success(`Leave ${approve ? 'approved' : 'rejected'} successfully`);
     await q.reload();
     await refreshProfile(); await ev.reload();
+    setBalanceKey((k) => k + 1);
   }
 
   async function cancel(r: LeaveRequest) {
@@ -103,6 +105,7 @@ export default function Leaves() {
     else toast.success('Leave cancelled');
     await q.reload();
     await refreshProfile(); await ev.reload();
+    setBalanceKey((k) => k + 1);
   }
 
   // Deep link from a push/bell notification: /leaves?leave=<id>[&action=approve|reject]. Never decides without confirmation.
@@ -137,7 +140,7 @@ export default function Leaves() {
   return (
     <>
       <PageHeader title="Leaves" subtitle="Apply for time off and track approvals." />
-      <Card title="My leave balances" className="mb-6"><LeaveBalances member={profile!} /></Card>
+      <Card title="My leave balances" className="mb-6"><LeaveBalances member={profile!} refreshKey={balanceKey} /></Card>
       <div className="grid gap-6 lg:grid-cols-3">
         <Card title="Apply for leave" className="lg:col-span-1">
           <form onSubmit={apply} className="space-y-3">
