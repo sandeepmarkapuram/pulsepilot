@@ -72,7 +72,7 @@ export default function Employees() {
               <table className="w-full"><thead><tr><th className={th}>Name</th><th className={th}>Email</th><th className={th}>Designation</th><th className={th}>Role</th><th className={th}>Joined</th><th className={th}>Status</th>{isAdmin && <th className={th}>Actions</th>}</tr></thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {members.map((m) => (
-                    <tr key={m.id}>
+                    <tr key={m.id} className={m.is_active ? '' : 'opacity-60'}>
                       <td className={`${td} font-medium`}>{m.full_name}{m.id === profile!.id && <span className="ml-1 text-xs text-slate-500">(you)</span>}</td>
                       <td className={td}>{m.email}</td><td className={td}>{m.designation ?? '—'}</td>
                       <td className={td}><Badge tone="indigo">{TIER_LABEL[tierOf(m.role)]}</Badge></td>
@@ -97,6 +97,7 @@ function EditEmployeeModal({ member, members, isSelf, onClose, onSaved }: { memb
     fullName: member.full_name, designation: member.designation ?? '', tier: tierOf(member.role) as Tier,
     dob: member.date_of_birth ?? '', joining: member.joining_date ?? '', manager: member.reporting_manager_id ?? '',
   });
+  const [active, setActive] = useState(member.is_active);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -112,6 +113,7 @@ function EditEmployeeModal({ member, members, isSelf, onClose, onSaved }: { memb
       full_name: f.fullName.trim(), designation: f.designation.trim() || null,
       date_of_birth: f.dob || null, joining_date: f.joining || null, reporting_manager_id: f.manager || null,
     };
+    if (!isSelf && active !== member.is_active) patch.is_active = active;
     // Only rewrite the stored role when the tier actually changed (keeps e.g. 'org_admin' / 'team_lead' intact).
     if (f.tier !== tierOf(member.role)) patch.role = INVITE_ROLE[f.tier];
     const { error: err } = await supabase.from('team_members').update(patch).eq('id', member.id);
@@ -127,9 +129,13 @@ function EditEmployeeModal({ member, members, isSelf, onClose, onSaved }: { memb
         <Field label="Full name"><input className={inputCls} required value={f.fullName} onChange={set('fullName')} /></Field>
         <Field label="Designation"><input className={inputCls} value={f.designation} onChange={set('designation')} /></Field>
         <Field label="Role"><select className={inputCls} value={f.tier} onChange={set('tier')} disabled={isSelf}>{(['employee', 'manager', 'admin'] as Tier[]).map((t) => <option key={t} value={t}>{TIER_LABEL[t]}</option>)}</select></Field>
-        <Field label="Reporting manager"><select className={inputCls} value={f.manager} onChange={set('manager')}><option value="">None</option>{members.filter((m) => m.id !== member.id && m.is_active).map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}</select></Field>
+        <Field label="Reporting manager"><select className={inputCls} value={f.manager} onChange={set('manager')}><option value="">None</option>{members.filter((m) => m.id !== member.id && (m.id === f.manager || (m.is_active && tierOf(m.role) !== 'employee'))).map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}</select></Field>
         <Field label="Date of birth"><input className={inputCls} type="date" value={f.dob} onChange={set('dob')} /></Field>
         <Field label="Joining date"><input className={inputCls} type="date" value={f.joining} onChange={set('joining')} /></Field>
+        <label className="flex items-center gap-3 sm:col-span-2">
+          <input type="checkbox" role="switch" className="h-4 w-4" checked={active} disabled={isSelf} onChange={(e) => setActive(e.target.checked)} />
+          <span className="text-sm font-medium">{active ? 'Active' : 'Inactive'}{isSelf && <span className="ml-2 text-xs font-normal text-slate-500">(you can't deactivate your own account)</span>}</span>
+        </label>
         <div className="sm:col-span-2"><ErrorNote message={error} /></div>
         <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button></div>
       </form>
