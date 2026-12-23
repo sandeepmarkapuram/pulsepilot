@@ -48,17 +48,17 @@ grant all on public.leave_policies to service_role;
 
 drop policy if exists lp_select on public.leave_policies;
 create policy lp_select on public.leave_policies for select to authenticated
-  using (organization_id = public.current_user_org_id() and (is_active or public.is_admin()));
+  using (organization_id = public.current_user_org_id() and (is_active or public.pp_is_admin()));
 drop policy if exists lp_insert on public.leave_policies;
 create policy lp_insert on public.leave_policies for insert to authenticated
-  with check (public.is_admin() and organization_id = public.current_user_org_id());
+  with check (public.pp_is_admin() and organization_id = public.current_user_org_id());
 drop policy if exists lp_update on public.leave_policies;
 create policy lp_update on public.leave_policies for update to authenticated
-  using (public.is_admin() and organization_id = public.current_user_org_id())
-  with check (public.is_admin() and organization_id = public.current_user_org_id());
+  using (public.pp_is_admin() and organization_id = public.current_user_org_id())
+  with check (public.pp_is_admin() and organization_id = public.current_user_org_id());
 drop policy if exists lp_delete on public.leave_policies;
 create policy lp_delete on public.leave_policies for delete to authenticated
-  using (public.is_admin() and organization_id = public.current_user_org_id());
+  using (public.pp_is_admin() and organization_id = public.current_user_org_id());
 
 -- ---------------------------------------------------------------- per-year ledger
 create table if not exists public.leave_year_balances (
@@ -81,7 +81,7 @@ grant select on public.leave_year_balances to authenticated;
 grant all on public.leave_year_balances to service_role;
 drop policy if exists lyb_select on public.leave_year_balances;
 create policy lyb_select on public.leave_year_balances for select to authenticated
-  using (organization_id = public.current_user_org_id() and (team_member_id = auth.uid() or public.is_admin()));
+  using (organization_id = public.current_user_org_id() and (team_member_id = auth.uid() or public.pp_is_admin()));
 
 -- Allow the new audit reasons on balance logs.
 alter table public.leave_balance_logs drop constraint if exists leave_balance_logs_reason_check;
@@ -147,7 +147,7 @@ create or replace function public._leave_admin_org() returns uuid
 language plpgsql stable security definer set search_path = public as $$
 declare v_org uuid;
 begin
-  if public.is_admin() then
+  if public.pp_is_admin() then
     select organization_id into v_org from team_members where id = auth.uid();
     return v_org;
   end if;
@@ -249,7 +249,7 @@ grant execute on function public._ensure_leave_policies(uuid), public._sync_memb
 create or replace function public.ensure_leave_policies() returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_admin() then raise exception 'Not authorized'; end if;
+  if not public.pp_is_admin() then raise exception 'Not authorized'; end if;
   perform _ensure_leave_policies((select organization_id from team_members where id = auth.uid()));
 end $$;
 revoke all on function public.ensure_leave_policies() from public, anon;
