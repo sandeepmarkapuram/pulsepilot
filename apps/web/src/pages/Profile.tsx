@@ -44,9 +44,6 @@ export default function Profile() {
     <>
       <PageHeader title="My Profile" subtitle="Your employment details and contact information." />
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Device notifications"><DeviceNotifToggle /></Card>
-        <Card title="Notification Preferences"><NotificationPreferences /></Card>
-        <Card title="Registered Devices"><RegisteredDevices /></Card>
         <Card title="Employment details">
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Row label="Full name">{m.full_name}</Row>
@@ -59,10 +56,11 @@ export default function Profile() {
           <h3 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Leave balances</h3>
           <LeaveBalances member={m} />
         </Card>
-        <div className="space-y-6">
-          <ContactForm key={m.id + (m.phone ?? '') + (m.location ?? '') + (m.bio ?? '')} m={m} onSaved={async () => { await q.reload(); await refreshProfile(); }} toast={toast} uid={uid} />
-          <PasswordForm />
-        </div>
+        <ContactForm key={m.id + (m.phone ?? '') + (m.location ?? '') + (m.bio ?? '')} m={m} onSaved={async () => { await q.reload(); await refreshProfile(); }} toast={toast} uid={uid} />
+        <PasswordForm />
+        <Card title="Registered Devices"><RegisteredDevices /></Card>
+        <Card title="Device notifications"><DeviceNotifToggle /></Card>
+        <Card title="Notification Preferences"><NotificationPreferences /></Card>
       </div>
     </>
   );
