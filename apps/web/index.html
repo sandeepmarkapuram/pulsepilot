@@ -20,6 +20,21 @@
         document.documentElement.classList.toggle('dark', dark);
       })();
     </script>
+    <script>
+      // If the app's own bundle is gone (stale HTML after a deploy), main.tsx never
+      // runs, so catch it here and reload once. Same flag as src/main.tsx.
+      window.addEventListener('error', function (event) {
+        var el = event.target;
+        if (!el || el.tagName !== 'SCRIPT' || el.src.indexOf('/assets/') === -1) return;
+        try {
+          if (sessionStorage.getItem('pulsepilot-chunk-reload')) return;
+          sessionStorage.setItem('pulsepilot-chunk-reload', '1');
+        } catch (e) {
+          return;
+        }
+        window.location.reload();
+      }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>
