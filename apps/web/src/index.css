@@ -1,6 +1,10 @@
 @import 'tailwindcss';
 
-:root { color-scheme: light dark; }
+/* `dark:` follows the .dark class on <html> (see lib/theme.ts), not the OS media query. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root { color-scheme: light; }
+:root.dark { color-scheme: dark; }
 html, body, #root { width: 100%; max-width: 100vw; overflow-x: clip; touch-action: pan-x pan-y; }
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }

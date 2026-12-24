@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { TIER_LABEL, hasAppAccess } from '../lib/roles';
 import { RECRUPILOT_URL } from '../lib/supabase';
 import NotificationBell from './NotificationBell';
+import ThemeToggle from './ThemeToggle';
 
 const ICONS: Record<string, string> = {
   '/': 'M3 10.5 12 3l9 7.5M5 9.5V21h14V9.5',
@@ -37,18 +38,19 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen w-full max-w-full min-w-0 flex-col md:flex-row">
       <aside className={`sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur transition-[width] duration-200 md:h-screen md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r dark:border-slate-800 dark:bg-slate-900/95 ${collapsed ? 'md:w-[72px]' : 'md:w-60'}`}>
-        <div className={`flex items-center gap-2 px-4 py-4 md:px-5 ${collapsed ? 'md:flex-col md:px-0 md:gap-3' : ''}`}>
+        <div className={`flex items-center gap-2 px-4 py-4 md:px-5 ${collapsed ? 'md:flex-col md:px-0 md:gap-3' : 'md:flex-wrap'}`}>
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-600 text-sm font-bold text-white">P</span>
           <div className={`min-w-0 leading-tight ${lbl}`}>
-            <div className="font-bold">PulsePilot</div>
+            <div className="truncate font-bold">PulsePilot</div>
             <div className="max-w-[9rem] truncate text-xs text-slate-500 dark:text-slate-400">{orgName}</div>
           </div>
-          <div className={`ml-auto flex shrink-0 items-center gap-0.5 ${collapsed ? 'md:ml-0 md:flex-col' : ''}`}>
+          <div className={`ml-auto flex shrink-0 items-center gap-0.5 ${collapsed ? 'md:ml-0 md:flex-col' : 'md:-ml-2 md:w-full'}`}>
             <NavLink to="/" end aria-label="Home" title="Home"
               className={({ isActive }) => `grid h-9 w-9 place-items-center rounded-lg md:hidden ${isActive ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M10 21v-6h4v6" /></svg>
             </NavLink>
             <NotificationBell />
+            <ThemeToggle />
             <button onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               className="hidden h-9 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 md:grid dark:text-slate-300 dark:hover:bg-slate-800">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />{collapsed ? <path d="m14 9 3 3-3 3" /> : <path d="m17 9-3 3 3 3" />}</svg>

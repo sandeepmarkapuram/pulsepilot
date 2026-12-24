@@ -11,6 +11,15 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>PulsePilot</title>
+    <script>
+      // Apply the saved theme before first paint. Mirrors src/lib/theme.ts.
+      (function () {
+        var mode = null;
+        try { mode = localStorage.getItem('pulsepilot-theme'); } catch (e) {}
+        var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
